@@ -148,7 +148,7 @@ export function Applications() {
       pending={mutation.isPending} onCancel={() => setConfirm(null)} onConfirm={perform} error={mutation.error}>
       {confirm.action === 'delete'
         ? 'The application is removed immediately and its history is queued for permanent deletion.'
-        : confirm.action === 'archive' ? 'You can restore this application from the archived view.' : 'This application will appear in the active view.'}
+        : confirm.action === 'archive' ? 'Pending reminders will be cancelled. You can restore the application from the archived view.' : 'This application will appear in the active view. Cancelled reminders stay cancelled.'}
       {errorCode(mutation.error) === 'STALE_VERSION' && ' Close this dialog and refresh the list to get the latest version.'}
     </ConfirmDialog>}
   </>

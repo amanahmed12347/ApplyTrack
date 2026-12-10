@@ -4,16 +4,25 @@ import { employmentTypes, salaryPeriods, statuses, workModes } from '../../../sh
 import { errorCode } from '../api.js'
 import { applicationsPath, detailPath, useApplicationQuery, useApplicationWrite } from './api.js'
 import { ApplicationError, ConfirmDialog, Control, dateOnly, instant, Options, Pagination, StatusLabel } from './components.jsx'
+import { ApplicationEvents } from '../scheduling/Events.jsx'
+import { eventStates, scheduleTime } from '../scheduling/api.js'
 
 const eventLabels = {
   created: 'Application created', submitted: 'Submission recorded', details_updated: 'Application details updated',
   status_changed: 'Status changed', submission_corrected: 'Submission information corrected',
   archived: 'Application archived', restored: 'Application restored',
+  interview_scheduled: 'Interview scheduled', assessment_scheduled: 'Assessment scheduled',
+  interview_rescheduled: 'Interview rescheduled', assessment_rescheduled: 'Assessment rescheduled',
+  event_updated: 'Activity details updated', event_schedule_updated: 'Schedule updated',
+  interview_completed: 'Interview completed', assessment_completed: 'Assessment completed',
+  event_cancelled: 'Activity cancelled', event_no_show: 'No-show recorded', outcome_recorded: 'Outcome recorded',
 }
 const fieldLabels = {
   company: 'Company', title: 'Job title', status: 'Status', location: 'Location', employmentType: 'Employment type',
   workMode: 'Work mode', salary: 'Salary', source: 'Source', postingUrl: 'Posting URL',
   description: 'Description (excerpt)', appliedOn: 'Application date', submitted: 'Submission recorded', archived: 'Archived',
+  eventLabel: 'Activity', eventStatus: 'Activity status', schedule: 'Schedule', outcome: 'Outcome',
+  reminderOffsets: 'Reminder offsets', reminderTimes: 'Fixed reminder times',
 }
 
 function pay(salary) {
@@ -31,6 +40,10 @@ function eventValue(field, value) {
   if (field === 'workMode') return workModes[value]
   if (field === 'salary') return pay(value)
   if (field === 'appliedOn') return dateOnly(value)
+  if (field === 'eventStatus') return eventStates[value]
+  if (field === 'schedule') return [value.startsAt, value.endsAt].filter(Boolean).map(date => scheduleTime(date, value.timeZone)).join(' – ')
+  if (field === 'reminderOffsets') return value.length ? value.join(', ') + ' minutes' : 'None'
+  if (field === 'reminderTimes') return value.length ? value.map(instant).join(', ') : 'None'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   return value
 }
@@ -88,6 +101,7 @@ function CurrentApplication({ job, refetch }) {
     if (fields.reason.trim()) data.reason = fields.reason.trim()
     if (fields.effectiveOn) data.effectiveOn = fields.effectiveOn
     if (fields.appliedOn) data.appliedOn = fields.appliedOn
+    if (fields.terminalReminderChoice) data.terminalReminderChoice = fields.terminalReminderChoice
     mutation.mutate({ method: 'PATCH', path: path + '/status', version: statusVersion, data })
   }
 
@@ -161,6 +175,12 @@ function CurrentApplication({ job, refetch }) {
           <Control label="Reason" name="reason" maxLength={1000} error={mutation.error}>
             {props => <textarea {...props} rows={2} />}
           </Control>
+          {['offer', 'rejected', 'withdrawn'].includes(statusDraft) && statusDraft !== job.status && <>
+            <Control label="Pending reminders" name="terminalReminderChoice" defaultValue="cancel">
+              {props => <select {...props}><Options labels={{ cancel: 'Cancel pending reminders', keep: 'Keep reminders' }} /></select>}
+            </Control>
+            <p className="muted">Scheduled activities stay active. Review or cancel them in <a className="text-link" href="#interviews-title">Interviews and assessments</a>.</p>
+          </>}
           <div className="action-row">
             <button className="button primary" disabled={mutation.isPending || errorCode(mutation.error) === 'STALE_VERSION'}>Save status</button>
             <button type="button" className="button secondary" disabled={mutation.isPending} onClick={() => setChanging(false)}>Cancel</button>
@@ -168,13 +188,15 @@ function CurrentApplication({ job, refetch }) {
         </form>}
       </section>
     </div>
+    <ApplicationEvents job={job} />
     <Timeline id={job.id} />
     {action && <ConfirmDialog
       title={action.kind === 'delete' ? 'Permanently delete application?' : job.archivedAt ? 'Restore application?' : 'Archive application?'}
       action={action.kind === 'delete' ? 'Delete permanently' : job.archivedAt ? 'Restore' : 'Archive'}
       pending={mutation.isPending} onCancel={() => setAction(null)} onConfirm={confirm} error={mutation.error}>
       {action.kind === 'delete' ? 'The application is removed immediately and its history is queued for permanent deletion.'
-        : job.archivedAt ? 'This application will appear in the active view.' : 'You can restore this application from the archived view.'}
+        : job.archivedAt ? 'This application will appear in the active view. Cancelled reminders stay cancelled.'
+          : 'Pending reminders will be cancelled. You can restore the application from the archived view.'}
       {errorCode(mutation.error) === 'STALE_VERSION' && ' Close this dialog and reload the page to get the latest version.'}
     </ConfirmDialog>}
   </>

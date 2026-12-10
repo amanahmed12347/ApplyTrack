@@ -7,6 +7,9 @@ import { Overview, Security, Workspace } from './Workspace.jsx'
 import { Applications } from './applications/Applications.jsx'
 import { ApplicationForm, EditApplication } from './applications/ApplicationForm.jsx'
 import { ApplicationDetails } from './applications/ApplicationDetails.jsx'
+import { EventDetails } from './scheduling/Events.jsx'
+import { Upcoming } from './scheduling/Upcoming.jsx'
+import { NotificationPreferences, Notifications } from './scheduling/Notifications.jsx'
 import './styles.css'
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -21,6 +24,10 @@ const router = createBrowserRouter([
     { path: 'applications/new', element: <ApplicationForm /> },
     { path: 'applications/:id', element: <ApplicationDetails /> },
     { path: 'applications/:id/edit', element: <EditApplication /> },
+    { path: 'interviews/:id', element: <EventDetails /> },
+    { path: 'upcoming', element: <Upcoming /> },
+    { path: 'notifications', element: <Notifications /> },
+    { path: 'notifications/preferences', element: <NotificationPreferences /> },
   ] },
   { path: '*', element: <main className="center-state"><h1>Page not found</h1><Link className="button primary" to="/">Go home</Link></main> },
 ])

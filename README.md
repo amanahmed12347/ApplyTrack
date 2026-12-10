@@ -1,6 +1,6 @@
 # ApplyTrack
 
-ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, and searchable active and archived lists.
+ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, interview and assessment scheduling, an upcoming agenda, and in-app reminders.
 
 ## Stack
 
@@ -35,6 +35,14 @@ React, JavaScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query o
 
    Open [http://localhost:5173](http://localhost:5173). The frontend proxies API requests to port 4100. The database creates the development and testing databases when their collections are initialized. Use the supplied unauthenticated MongoDB command for local development only.
 
+5. Start the reminder worker in a third PowerShell window at the repository root.
+
+   ```powershell
+   npm run worker
+   ```
+
+   Keep the worker and MongoDB running to process reminders. The worker resumes persisted work when it restarts. It creates in-app notifications even when the browser is closed. Users see them after opening ApplyTrack. This phase does not send device, email or SMS alerts.
+
 ## Tests and checks
 
 Keep MongoDB running while testing.
@@ -54,6 +62,8 @@ The backend suite uses HTTP requests and the real testing replica set. The Playw
 Open **Applications** from the workspace sidebar. Enter a company and job title to save a job. Fill in optional details when you know them. Use the application details page to change hiring status, record a known application date, and review past changes. Edit the submission section to correct a mistaken submission.
 
 Search and filters are stored in the list URL. Use **Archived** to view or restore archived applications. Permanent deletion removes the record from the app immediately and queues cleanup of the record and its history.
+
+Schedule interviews and assessments from an application. **Upcoming** groups scheduled events and standalone reminders into Today, Upcoming and Overdue. Open the header bell for recent notifications, or use the full inbox to read, mark unread, mark all read, or delete. Notification preferences control the display time zone, in-app delivery and defaults for new event reminders. Follow-up reminders are available as reminders attached to an application.
 
 ## API
 
@@ -76,6 +86,18 @@ All endpoints use the `/api/v1` prefix.
 | PATCH | /applications/:id/status | Set any hiring status with an optional reason and effective date |
 | PATCH | /applications/:id/archive | Archive or restore by sending `archived` as a boolean |
 | GET | /applications/:id/activities | Read an application's immutable activity history |
+| GET, POST | /applications/:id/interviews | List and schedule an application's interviews and assessments |
+| GET | /interviews | List events across active applications |
+| GET, PATCH | /interviews/:id | Read or edit event details, including outcome |
+| POST | /interviews/:id/reschedule, /cancel, /complete | Update a schedule, cancel, complete or record a no-show |
+| GET, POST | /reminders | List reminders or create a custom or follow-up reminder |
+| GET, PATCH | /reminders/:id | Read a reminder or edit a user-managed reminder |
+| POST | /reminders/:id/cancel | Cancel a user-managed reminder |
+| GET | /activities/upcoming | Read the paginated agenda |
+| GET | /notifications | Read the inbox, unread count and bulk-read watermark |
+| PATCH, DELETE | /notifications/:id/read, /notifications/:id | Change read state or delete a notification |
+| POST | /notifications/read-all | Mark notifications read through a supplied sequence |
+| GET, PATCH | /users/me/settings/notifications | Read or update notification preferences and display time zone |
 
 ## Technical decisions
 
@@ -88,4 +110,8 @@ All endpoints use the `/api/v1` prefix.
 - Application creation requires an `Idempotency-Key` (a UUID works). The same key and data return the existing record during the receipt window (at least 24 hours). Reusing the key with different data returns 409. Edits, status changes, archive and restore, and deletion require the record's `If-Match` version. A stale version returns 409.
 - MongoDB enforces confirmed posting identities per owner, including archived records. URLs keep job-identifying parameters and drop known trackers. Generic listing pages and missing URLs can be saved without a posting identity. A duplicate conflict includes the owner's existing application ID when available.
 - The API runs a small cleanup worker that resumes durable deletion tasks when it restarts. A 202 response confirms that the application is hidden and cleanup is queued. Each cleanup batch uses a transaction and retries failed work.
+- Interviews and assessments share one collection and have their own status. Event and reminder creates use `Idempotency-Key`. Scheduling and notification edits use `If-Match`. Event writes accept explicit instants with an offset or local date-time values with an IANA zone. Ambiguous local times require the earlier or later occurrence. ApplyTrack stores UTC instants and retains the selected zone. Overlap checks allow a one-hour window when an event has no end time.
+- Reminders default to 24 hours and 1 hour before events. A reschedule commits the new schedule, history, and replacement reminders together. Delivered notifications remain readable and show when they refer to a previous schedule. Archiving cancels pending reminders, and restoring keeps them cancelled. Moving into Offer, Rejected or Withdrawn cancels pending reminders unless the user chooses to keep them. Event status stays independent.
+- The reminder worker polls MongoDB every 15 seconds and uses renewable 60-second leases. It retries failed deliveries up to five attempts, expires event reminders after the event starts, and catches up custom or follow-up reminders for up to seven days. The inbox polls every 30 seconds while visible. Bulk read uses the owner-local `throughSequence` from the inbox response, so notifications delivered after that response stay unread.
+- The agenda shows the next 90 days by default together with overdue items. Follow-ups here are standalone reminders related to an application. The API accepts fixed reminder instants, while the schedule form offers custom offsets.
 - The ZIPs are preserved locally as reference material. Git ignores them, the local database, credentials, build output, logs, and dependencies.

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext } from 'react-router'
 import { errorCode, read, setSession, useSession, write } from './api.js'
 import { Brand, Failure, Field, formValues, passwordHint } from './ui.jsx'
+import { NotificationBell } from './scheduling/Notifications.jsx'
 
 export function Workspace() {
   const location = useLocation()
@@ -25,12 +26,14 @@ export function Workspace() {
       <nav aria-label="Workspace" className="workspace-nav">
         <NavLink to="/workspace" end><span aria-hidden="true">▦</span> Workspace</NavLink>
         <NavLink to="/workspace/applications"><span aria-hidden="true">▤</span> Applications</NavLink>
+        <NavLink to="/workspace/upcoming"><span aria-hidden="true">▣</span> Upcoming</NavLink>
         <NavLink to="/workspace/security"><span aria-hidden="true">◇</span> Account security</NavLink>
       </nav>
     </aside>
     <div className="workspace-body">
       <header className="workspace-header">
         <div className="account-label"><span className="avatar" aria-hidden="true">{Array.from(user.displayName)[0].toUpperCase()}</span><span>{user.displayName}</span></div>
+        <NotificationBell key={user.id} zone={user.settings.timeZone} />
         <button className="button secondary" onClick={() => logout.mutate()} disabled={logout.isPending}>
           {logout.isPending ? 'Signing out…' : 'Sign out'}
         </button>

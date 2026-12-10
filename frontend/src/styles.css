@@ -199,3 +199,48 @@ form { display: grid; gap: 1rem; margin-top: 1.4rem; }
   .app-row-status { max-width: 104px; }
   .timeline-changes li { grid-template-columns: 1fr; gap: 0; }
 }
+
+.compact-heading { margin-bottom: .65rem; }
+.compact-heading p { margin-top: 0; }
+.event-section { margin-bottom: 1rem; }
+.scheduled-event { margin-top: .9rem; border: 1px solid var(--line); border-radius: 9px; padding: 1rem; }
+.scheduled-event h3 { font-size: 1.1rem; }
+.scheduled-event .action-row { margin-top: .65rem; }
+.schedule-note { margin-top: .6rem; font-size: .9rem; }
+.schedule-facts { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: .4rem; font-size: .9rem; }
+.schedule-text { white-space: pre-wrap; margin-top: .6rem; }
+.schedule-text strong { display: block; }
+.event-scheduled, .event-pending { color: #2146a2; background: #eaf0ff; }
+.event-completed, .event-sent { color: #20623c; background: #e7f5ec; }
+.event-no_show, .event-failed { color: #90282d; background: #fcebec; }
+.schedule-dialog { width: min(710px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+.agenda-sections { display: grid; gap: .8rem; margin-top: 1rem; }
+.agenda-list { margin-top: .6rem; }
+.agenda-row { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; padding-block: .75rem; overflow-wrap: anywhere; }
+.agenda-row + .agenda-row { border-top: 1px solid var(--line); }
+.agenda-row .muted, .notification-preview .muted { font-size: .85rem; }
+.agenda-row .action-row { margin-top: .4rem; }
+.notification-list .agenda-row { padding: .9rem 1rem; }
+.notification-list h2, .bell-panel h2 { font-size: 1.1rem; }
+.inbox-controls { margin-block: 1rem; }
+.preference-form { max-width: 580px; }
+.preference-form .checkbox-label { margin-top: 0; }
+.notification-bell { position: relative; flex: none; }
+.notification-bell summary { display: grid; position: relative; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 8px; background: white; cursor: pointer; list-style: none; }
+.notification-bell summary::-webkit-details-marker { display: none; }
+.notification-bell summary:focus-visible { outline: 3px solid #4266de; outline-offset: 3px; }
+.bell-icon { display: block; position: relative; width: 13px; height: 14px; margin-top: -2px; border: 1.7px solid var(--ink); border-radius: 8px 8px 2px 2px; font-size: 0; }
+.bell-icon::before { content: ''; position: absolute; width: 17px; height: 1.7px; bottom: -1px; left: -3.5px; background: var(--ink); border-radius: 4px; }
+.bell-icon::after { content: ''; position: absolute; width: 4px; height: 3px; bottom: -5px; left: 3px; background: var(--ink); border-radius: 0 0 5px 5px; }
+.bell-count { position: absolute; top: -5px; right: -5px; min-width: 20px; padding-inline: 4px; text-align: center; border: 2px solid white; border-radius: 15px; background: var(--blue); color: white; font-size: .72rem; font-weight: 700; }
+.bell-panel { position: absolute; z-index: 3; top: calc(100% + .5rem); right: 0; width: min(320px, calc(100vw - 2rem)); max-height: 65vh; overflow: auto; background: white; border: 1px solid var(--line); border-radius: 10px; padding: .9rem; box-shadow: 0 5px 20px #15203325; }
+.notification-preview li { border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .45rem; overflow-wrap: anywhere; }
+.bell-panel > .button { margin-top: .65rem; }
+@media (max-width: 720px) {
+  .workspace-header { position: relative; }
+  .notification-bell { position: static; margin-left: auto; }
+  .bell-panel { right: 1rem; }
+}
+@media (max-width: 560px) {
+  .agenda-row { flex-direction: column; }
+}
