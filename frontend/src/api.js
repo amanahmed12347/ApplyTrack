@@ -8,9 +8,9 @@ export async function read(path, signal) {
   return (await api.get(path, { signal })).data
 }
 
-export async function write(method, path, data) {
+export async function write(method, path, data, headers) {
   const { data: { token } } = await read('/auth/csrf')
-  return (await api.request({ method, url: path, data, headers: { 'X-CSRF-Token': token } })).data
+  return (await api.request({ method, url: path, data, headers: { ...headers, 'X-CSRF-Token': token } })).data
 }
 
 export const errorCode = error => error?.response?.data?.error?.code
@@ -20,11 +20,17 @@ export const fieldMessage = (error, name) => error?.response?.data?.error?.field
 export function useSession() {
   return useQuery({
     queryKey: authKey,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client }) => {
       try {
-        return (await read('/auth/me', signal)).data
+        const session = (await read('/auth/me', signal)).data
+        const previous = client.getQueryData(authKey)
+        if (previous && previous.user.id !== session.user.id) clearPrivateCache(client)
+        return session
       } catch (error) {
-        if (error.response?.status === 401) return null
+        if (error.response?.status === 401) {
+          clearPrivateCache(client)
+          return null
+        }
         throw error
       }
     },
@@ -34,7 +40,12 @@ export function useSession() {
 export async function setSession(client, session) {
   await client.cancelQueries({ queryKey: authKey })
   if (client.getQueryData(authKey)?.user.id !== session?.user.id) {
-    client.removeQueries({ queryKey: ['sessions'] })
+    clearPrivateCache(client)
   }
   client.setQueryData(authKey, session)
+}
+
+function clearPrivateCache(client) {
+  client.removeQueries({ queryKey: ['sessions'] })
+  client.removeQueries({ queryKey: ['applications'] })
 }

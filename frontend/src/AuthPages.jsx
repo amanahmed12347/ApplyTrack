@@ -39,7 +39,9 @@ export function AuthPage({ register = false }) {
   const navigate = useNavigate()
   const session = useSession()
   const candidate = location.state?.returnTo
-  const destination = ['/workspace', '/workspace/security'].includes(candidate) ? candidate : '/workspace'
+  const destination = typeof candidate === 'string' &&
+    /^\/workspace(?:\/security|\/applications(?:\/(?:new|[a-f0-9]{24}(?:\/edit)?))?)?$/.test(candidate)
+    ? candidate : '/workspace'
   const mutation = useMutation({
     mutationFn: values => write('POST', register ? '/auth/register' : '/auth/login', values),
     onSuccess: async result => {

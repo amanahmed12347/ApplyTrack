@@ -1,6 +1,6 @@
 # ApplyTrack
 
-ApplyTrack is a private job-search workspace. The first release includes registration, sign-in, sign-out, a protected workspace, password changes, and browser session management.
+ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, and searchable active and archived lists.
 
 ## Stack
 
@@ -49,6 +49,12 @@ npm audit
 
 The backend suite uses HTTP requests and the real testing replica set. The Playwright suite uses the production frontend build, a separate localhost port (5174), and the testing database. Install Microsoft Edge if it is unavailable. Run backend and browser suites sequentially when they share a testing database.
 
+## Application tracking
+
+Open **Applications** from the workspace sidebar. Enter a company and job title to save a job. Fill in optional details when you know them. Use the application details page to change hiring status, record a known application date, and review past changes. Edit the submission section to correct a mistaken submission.
+
+Search and filters are stored in the list URL. Use **Archived** to view or restore archived applications. Permanent deletion removes the record from the app immediately and queues cleanup of the record and its history.
+
 ## API
 
 All endpoints use the `/api/v1` prefix.
@@ -65,6 +71,11 @@ All endpoints use the `/api/v1` prefix.
 | POST | /auth/change-password | Change the password and replace the current session |
 | GET | /auth/sessions | List active sessions, 20 per page |
 | DELETE | /auth/sessions/:id | Revoke an owned session |
+| GET, POST | /applications | List and filter applications, or save a new one |
+| GET, PATCH, DELETE | /applications/:id | Read, edit, or queue permanent deletion |
+| PATCH | /applications/:id/status | Set any hiring status with an optional reason and effective date |
+| PATCH | /applications/:id/archive | Archive or restore by sending `archived` as a boolean |
+| GET | /applications/:id/activities | Read an application's immutable activity history |
 
 ## Technical decisions
 
@@ -73,4 +84,8 @@ All endpoints use the `/api/v1` prefix.
 - Unsafe auth requests require the configured origin and a signed CSRF token in `X-CSRF-Token`. Request the token using the same browser cookie jar before the write.
 - A normalized unique email index prevents duplicate registrations. Bcrypt uses cost 12 in development and production. Password changes run in a transaction and invalidate all previous sessions. Session revocation uses an atomic owner-and-active-state filter and requires no version header.
 - Rate limits run in memory for a single API process. A multi-instance deployment would need a shared limiter and a trusted proxy configuration for client IPs.
+- Application and history writes use the same MongoDB transaction. Application dates are calendar dates, separate from the time a record was saved and the time a submission was recorded. Leaving the application date blank preserves it as unknown.
+- Application creation requires an `Idempotency-Key` (a UUID works). The same key and data return the existing record during the receipt window (at least 24 hours). Reusing the key with different data returns 409. Edits, status changes, archive and restore, and deletion require the record's `If-Match` version. A stale version returns 409.
+- MongoDB enforces confirmed posting identities per owner, including archived records. URLs keep job-identifying parameters and drop known trackers. Generic listing pages and missing URLs can be saved without a posting identity. A duplicate conflict includes the owner's existing application ID when available.
+- The API runs a small cleanup worker that resumes durable deletion tasks when it restarts. A 202 response confirms that the application is hidden and cleanup is queued. Each cleanup batch uses a transaction and retries failed work.
 - The ZIPs are preserved locally as reference material. Git ignores them, the local database, credentials, build output, logs, and dependencies.

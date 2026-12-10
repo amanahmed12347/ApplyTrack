@@ -24,6 +24,7 @@ export function Workspace() {
       <Brand />
       <nav aria-label="Workspace" className="workspace-nav">
         <NavLink to="/workspace" end><span aria-hidden="true">▦</span> Workspace</NavLink>
+        <NavLink to="/workspace/applications"><span aria-hidden="true">▤</span> Applications</NavLink>
         <NavLink to="/workspace/security"><span aria-hidden="true">◇</span> Account security</NavLink>
       </nav>
     </aside>
@@ -36,7 +37,7 @@ export function Workspace() {
       </header>
       <main id="main-content" className="workspace-content" tabIndex={-1}>
         <Failure error={logout.error} />
-        <Outlet context={session.data} />
+        <Outlet key={user.id} context={session.data} />
       </main>
     </div>
   </div>
@@ -49,7 +50,7 @@ export function Overview() {
     <div className="panel overview">
       <h2>Welcome, {user.displayName}</h2>
       <p className="muted">You’re signed in as {user.email}.</p>
-      <Link className="button secondary" to="/workspace/security">Manage account security <span aria-hidden="true">→</span></Link>
+      <Link className="button secondary" to="/workspace/applications">View applications <span aria-hidden="true">→</span></Link>
     </div>
   </>
 }
