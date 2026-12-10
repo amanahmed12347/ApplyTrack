@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import mongoose from 'mongoose'
 import { HttpError } from '../http.js'
@@ -6,6 +6,9 @@ import { Application, ApplicationActivity, DeletionTask, IdempotencyReceipt } fr
 import { appendActivities } from './activities.js'
 import { identityKeys, normalize } from './identity.js'
 import { fields } from './validation.js'
+import { User } from '../auth/models.js'
+import { confirmedConflict, confirmedMatch, hasSharedIdentity } from './duplicates.js'
+import { nextActivitiesFor } from '../scheduling/queries.js'
 import { cancelPending } from '../scheduling/invalidation.js'
 import { terminal } from '../scheduling/common.js'
 import { lockResumeForAssociation } from '../resumes/service.js'
@@ -26,7 +29,9 @@ export const publicApplication = (job, full = true) => ({
   archivedAt: job.archivedAt, createdAt: job.createdAt, version: job.version,
   ...(full && { salary: job.salary, source: job.source, postingUrl: job.postingUrl, description: job.description,
     submittedAt: job.submittedAt, updatedAt: job.updatedAt, contacts: job.contacts ?? [],
-    resumeId: job.resumeId ?? null, submittedResume: snapshotView(job.submittedResume) }),
+    resumeId: job.resumeId ?? null, submittedResume: snapshotView(job.submittedResume),
+    responseRecorded: job.responseRecorded ?? false, firstResponseOn: job.firstResponseOn ?? null,
+    interviewReachedOverride: job.interviewReachedOverride ?? null }),
 })
 
 export async function getApplication(ownerId, id, session = null) {
@@ -36,46 +41,60 @@ export async function getApplication(ownerId, id, session = null) {
 }
 
 function normalized(job) {
+  const keys = identityKeys(job.postingUrl)
   return {
     normalizedCompany: normalize(job.company), normalizedTitle: normalize(job.title),
-    normalizedLocation: normalize(job.location), identityKeys: identityKeys(job.postingUrl),
+    normalizedLocation: normalize(job.location),
+    identityKeys: job.postingInstanceId ? keys.map(key => 'instance:' + job.postingInstanceId + ':' + key) : keys,
+    postingKeys: job.postingInstanceId ? keys : [],
     hasAppliedOn: Boolean(job.appliedOn),
   }
 }
 
 async function duplicateError(error, ownerId, keys, excludeId) {
   if (error.code === 11000 && error.keyPattern?.identityKeys) {
-    const match = await Application.findOne({
-      ownerId, deletedAt: null, identityKeys: { $in: keys },
-      ...(excludeId && { _id: { $ne: excludeId } }),
-    }).select('_id archivedAt').lean()
-    throw new HttpError(409, 'DUPLICATE_APPLICATION', 'This posting is already saved.', undefined,
-      match ? { applicationId: String(match._id), archived: Boolean(match.archivedAt) } : undefined)
+    throw confirmedConflict(await confirmedMatch(ownerId, keys, { exclude: excludeId }))
   }
   throw error
 }
 
-export async function createApplication(ownerId, data, key) {
+async function lockPostingIdentity(ownerId, session) {
+  await User.updateOne({ _id: ownerId }, { $inc: { postingRevision: 1 } }, { session, timestamps: false })
+}
+
+export async function createApplication(ownerId, data, key, repost) {
   const payload = Object.fromEntries(editable.map(field => [field, data[field] ?? null]))
   payload.status = data.status
   payload.appliedOn = data.appliedOn ?? null
   if (data.resumeId) payload.resumeId = data.resumeId
   if (data.contacts?.length) payload.contacts = data.contacts
-  const requestHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
-  const filter = { ownerId, route, key }
+  const requestHash = createHash('sha256').update(JSON.stringify(repost ? { ...payload, reason: repost.reason } : payload)).digest('hex')
+  const filter = { ownerId, route: repost ? route + '/' + repost.id + '/posting-instances' : route, key }
   const replay = async (receipt, session) => {
     if (receipt.requestHash !== requestHash) throw sameKeyConflict()
     return { job: await getApplication(ownerId, receipt.applicationId, session), replayed: true }
   }
-  const derived = normalized(payload)
+  const keys = identityKeys(payload.postingUrl)
+  const postingInstanceId = repost ? randomUUID() : null
+  const derived = normalized({ ...payload, postingInstanceId })
   try {
     return await mongoose.connection.transaction(async session => {
       const receipt = await IdempotencyReceipt.findOne(filter).session(session).lean()
       if (receipt) return replay(receipt, session)
+      if (keys.length) await lockPostingIdentity(ownerId, session)
+      if (repost) {
+        const previous = await getApplication(ownerId, repost.id, session)
+        if (!hasSharedIdentity(previous, keys)) throw new HttpError(409, 'REPOST_IDENTITY_REQUIRED',
+          'A repost must share a confirmed posting identity with the selected application.')
+      } else {
+        const match = await confirmedMatch(ownerId, keys, { session })
+        if (match) throw confirmedConflict(match)
+      }
       const submittedAt = payload.appliedOn || submittedStatuses.has(payload.status) ? new Date() : null
       const submittedResume = payload.resumeId ? await lockResumeForAssociation(ownerId, payload.resumeId, session) : null
-      const [job] = await Application.create([{ ...payload, ...derived, ownerId, submittedAt, submittedResume }], { session })
+      const [job] = await Application.create([{ ...payload, ...derived, ownerId, submittedAt, submittedResume, postingInstanceId }], { session })
       const events = [{ type: 'created', changes: { status: { before: null, after: job.status } } }]
+      if (repost) events.push({ type: 'posting_instance_created', reason: repost.reason })
       if (submittedResume) events.push({ type: 'resume_associated', changes: {
         submittedResume: { before: null, after: snapshotView(submittedResume) },
       } })
@@ -93,7 +112,7 @@ export async function createApplication(ownerId, data, key) {
       const receipt = await IdempotencyReceipt.findOne(filter).lean()
       if (receipt) return replay(receipt, null)
     }
-    return duplicateError(error, ownerId, derived.identityKeys)
+    return duplicateError(error, ownerId, keys)
   }
 }
 
@@ -108,7 +127,14 @@ async function changeApplication(ownerId, id, version, changes) {
       const { update, events, cancelReminders } = await changes(current, session)
       if (!Object.keys(update).length) return current
       const derived = normalized({ ...current, ...update })
-      keys = derived.identityKeys
+      keys = identityKeys(update.postingUrl !== undefined ? update.postingUrl : current.postingUrl)
+      const previous = identityKeys(current.postingUrl)
+      const changedKeys = keys.filter(key => !previous.includes(key))
+      if (changedKeys.length) {
+        await lockPostingIdentity(ownerId, session)
+        const match = await confirmedMatch(ownerId, changedKeys, { exclude: id, session })
+        if (match) throw confirmedConflict(match)
+      }
       const job = await Application.findOneAndUpdate(
         { ...owned(ownerId, id), version },
         { $set: { ...update, ...derived }, $inc: { version: 1 } },
@@ -174,6 +200,22 @@ export function editApplication(ownerId, id, version, data) {
       Object.assign(update, submission.update)
       events.push(submission.event)
     }
+    const responseOn = data.firstResponseOn === undefined ? current.firstResponseOn ?? null : data.firstResponseOn
+    const responseRecorded = data.responseRecorded ?? (data.firstResponseOn ? true : current.responseRecorded ?? false)
+    const appliedOn = update.appliedOn === undefined ? current.appliedOn : update.appliedOn
+    if (responseOn && (!responseRecorded || (appliedOn && responseOn < appliedOn))) {
+      throw new HttpError(422, 'INVALID_RESPONSE_DATE', 'Clear the response date or enter a recorded response on or after the application date.')
+    }
+    const interview = data.interviewReachedOverride === undefined ? current.interviewReachedOverride ?? null : data.interviewReachedOverride
+    if (responseOn !== (current.firstResponseOn ?? null) || responseRecorded !== (current.responseRecorded ?? false) ||
+        interview !== (current.interviewReachedOverride ?? null)) {
+      Object.assign(update, { firstResponseOn: responseOn, responseRecorded, interviewReachedOverride: interview })
+      events.push({ type: 'hiring_facts_updated', changes: {
+        firstResponseOn: { before: current.firstResponseOn ?? null, after: responseOn },
+        responseRecorded: { before: current.responseRecorded ?? false, after: responseRecorded },
+        interviewReachedOverride: { before: current.interviewReachedOverride ?? null, after: interview },
+      } })
+    }
     return { update, events }
   })
 }
@@ -190,6 +232,9 @@ export function updateStatus(ownerId, id, version, data) {
       })
     }
     const submission = submissionUpdate(current, data, Boolean(update.status && submittedStatuses.has(update.status)))
+    if (submission?.update.appliedOn && current.firstResponseOn && submission.update.appliedOn > current.firstResponseOn) {
+      throw new HttpError(422, 'INVALID_RESPONSE_DATE', 'The application date cannot be after the recorded response. Correct the dates in Edit application.')
+    }
     if (submission) {
       Object.assign(update, submission.update)
       events.push(submission.event)
@@ -253,7 +298,10 @@ export async function listApplications(ownerId, query) {
   }
   const { items, meta } = await paginated(Application, filter, sortOptions[query.sort], query,
     'company title location status appliedOn employmentType workMode archivedAt createdAt version')
-  return { data: items.map(item => publicApplication(item, false)), meta }
+  const next = query.includeNextActivity === 'true' && items.length ? await nextActivitiesFor(ownerId, items.map(item => item._id)) : null
+  return { data: items.map(item => ({
+    ...publicApplication(item, false), ...(next && { nextActivity: next.get(String(item._id)) ?? null }),
+  })), meta }
 }
 
 export async function listActivities(ownerId, id, query) {

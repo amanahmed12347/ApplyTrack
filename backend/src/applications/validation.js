@@ -60,6 +60,8 @@ export const createSchema = zone => z.strictObject({
 })
 export const editSchema = zone => z.strictObject({
   ...fields, resumeId, contacts, appliedOn: appliedDate(zone).optional(), submitted: z.boolean().optional(),
+  responseRecorded: z.boolean().optional(), firstResponseOn: appliedDate(zone).optional(),
+  interviewReachedOverride: z.boolean().nullable().optional(),
 }).partial().refine(data => !(data.submitted === false && data.appliedOn), {
   path: ['appliedOn'], message: 'Clear the application date before correcting the submission marker.',
 })
@@ -70,6 +72,11 @@ export const statusSchema = zone => z.strictObject({
   terminalReminderChoice: z.enum(['keep', 'cancel']).optional(),
 })
 export const archiveSchema = z.strictObject({ archived: z.boolean() })
+export const duplicateSchema = z.strictObject({
+  company: fields.company, title: fields.title, location: fields.location, postingUrl: fields.postingUrl,
+  excludeApplicationId: resumeId,
+})
+export const repostSchema = zone => createSchema(zone).extend({ reason: requiredText(1000) })
 
 const numeric = max => z.string().regex(/^[1-9]\d{0,5}$/).transform(Number).pipe(z.number().max(max))
 const pagination = {
@@ -90,6 +97,7 @@ export const listQuery = z.strictObject({
   workMode: choices(workModes).optional(),
   appliedFrom: calendarDate.optional(), appliedTo: calendarDate.optional(),
   archived: z.enum(['true', 'false']).default('false'),
+  includeNextActivity: z.enum(['true', 'false']).optional(),
   sort: choices(sorts).default('newest'),
 }).refine(data => !(data.appliedFrom && data.appliedTo && data.appliedFrom > data.appliedTo), {
   path: ['appliedTo'], message: 'End date must be on or after the start date.',

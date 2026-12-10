@@ -1,9 +1,10 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { Temporal } from '@js-temporal/polyfill'
 import { HttpError, readVersion, readIdempotencyKey, respond, validate } from '../http.js'
 import { addReminder, changeReminder, getReminder } from './reminders.js'
 import { changeEvent, getEvent, listEvents, scheduleEvent } from './events.js'
-import { listNotifications, listReminders, upcoming } from './queries.js'
+import { calendar, listNotifications, listReminders, upcoming } from './queries.js'
 import { changeNotification, markAllRead, savePreferences } from './notifications.js'
 import { preferences } from './common.js'
 import {
@@ -17,6 +18,10 @@ const eventsQuery = z.strictObject({
   ...pagination, ...bounds, status: z.enum(eventStates).optional(), kind: z.enum(kinds).optional(),
 }).refine(range, rangeError)
 const agendaQuery = z.strictObject({ ...pagination, ...bounds }).refine(range, rangeError)
+const calendarQuery = z.strictObject({ ...pagination, from: z.iso.date(), to: z.iso.date() }).refine(data => {
+  const days = Temporal.PlainDate.from(data.from).until(data.to).days
+  return days >= 0 && days < 93
+}, rangeError)
 const reminderQuery = z.strictObject({
   ...pagination, ...bounds, state: z.enum(reminderStates).optional(),
 }).refine(range, rangeError)
@@ -26,7 +31,7 @@ const watermark = z.strictObject({ throughSequence: z.number().int().min(0).max(
 
 export function schedulingRouter({ originGuard, requireSession, requireCsrf }) {
   const router = Router()
-  for (const path of ['/applications/:applicationId/interviews', '/interviews', '/reminders', '/activities/upcoming', '/notifications', '/users/me/settings/notifications']) {
+  for (const path of ['/applications/:applicationId/interviews', '/interviews', '/reminders', '/activities/upcoming', '/activities/calendar', '/notifications', '/users/me/settings/notifications']) {
     router.use(path, originGuard, requireSession, (req, res, next) => {
       if (['GET', 'HEAD'].includes(req.method)) return next()
       requireCsrf(req, res, next)
@@ -67,6 +72,8 @@ export function schedulingRouter({ originGuard, requireSession, requireCsrf }) {
   })
 
   router.get('/activities/upcoming', async (req, res) => list(res, await upcoming(owner(req), validate(agendaQuery, req.query))))
+  router.get('/activities/calendar', async (req, res) => list(res,
+    await calendar(owner(req), validate(calendarQuery, req.query), req.auth.user.settings.timeZone || 'UTC')))
   router.get('/notifications', async (req, res) => list(res, await listNotifications(owner(req), validate(notificationQuery, req.query))))
   router.patch('/notifications/:id/read', async (req, res) => respond(res, await changeNotification(
     owner(req), req.params.id, readVersion(req), validate(readState, req.body).read,

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { Temporal } from '@js-temporal/polyfill'
 import { Application } from '../applications/models.js'
 import { User } from '../auth/models.js'
 import { Interview, Reminder, Notification } from './models.js'
@@ -43,33 +44,72 @@ export async function listReminders(ownerId, query) {
   return pageResult(result, query, row => ({ ...reminderView(row), application: row.application ?? null }))
 }
 
+function schedulePipeline(ownerId, range, { applicationIds, reminders = 'standalone' } = {}) {
+  const owner = { ownerId: objectId(ownerId), ...(applicationIds && { applicationId: { $in: applicationIds } }) }
+  return [
+    { $match: { ...owner, status: 'scheduled', startsAt: range } },
+    { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$startsAt', status: 1, timeZone: 1,
+      type: { $literal: 'event' } } },
+    ...(reminders ? [{ $unionWith: { coll: Reminder.collection.name, pipeline: [
+      { $match: { ...owner, ...(reminders === 'standalone' && { sourceId: null }),
+        state: { $in: reminders === 'all' ? ['pending', 'processing'] : ['pending', 'processing', 'failed'] }, dueAt: range } },
+      { $project: { ownerId: 1, applicationId: 1, sourceId: 1, sourceType: 1, kind: 1, label: 1, at: '$dueAt',
+        status: '$state', timeZone: 1, type: { $literal: 'reminder' } } },
+    ] } }] : []),
+    { $unionWith: { coll: Note.collection.name, pipeline: [
+      { $match: { ...owner, kind: 'follow_up', followUpState: 'pending', deletedAt: null, dueAt: range } },
+      { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$dueAt',
+        status: '$followUpState', timeZone: 1, followUpTask: { $literal: true }, type: { $literal: 'follow_up' } } },
+    ] } },
+  ]
+}
+
+const scheduleView = row => ({
+  id: String(row._id), kind: row.kind, type: row.type, label: row.label, at: row.at, status: row.status,
+  timeZone: row.timeZone, application: row.application ?? null, followUpTask: Boolean(row.followUpTask),
+  ...(row.sourceId && { sourceId: String(row.sourceId), sourceType: row.sourceType ?? null }),
+})
+
+export async function nextActivitiesFor(ownerId, applicationIds) {
+  const result = await Interview.aggregate([
+    ...schedulePipeline(ownerId, { $gte: new Date() }, { applicationIds, reminders: null }),
+    { $sort: { at: 1, _id: 1 } },
+    { $group: { _id: '$applicationId', next: { $first: '$$ROOT' } } },
+  ]).option({ maxTimeMS: 5000 })
+  return new Map(result.map(row => [String(row._id), scheduleView(row.next)]))
+}
+
+export async function calendar(ownerId, query, timeZone) {
+  const from = Temporal.PlainDate.from(query.from)
+  const to = Temporal.PlainDate.from(query.to)
+  const start = date => new Date(date.toZonedDateTime(timeZone).epochMilliseconds)
+  const [result] = await Interview.aggregate([
+    ...schedulePipeline(ownerId, { $gte: start(from), $lt: start(to.add({ days: 1 })) }, { reminders: 'all' }),
+    ...visibleParents({ active: true }),
+    { $facet: {
+      ...facet({ at: 1, _id: 1 }, query).$facet,
+      days: [{ $group: { _id: { date: { $dateToString: { date: '$at', format: '%Y-%m-%d', timezone: timeZone } },
+        type: { $cond: [{ $eq: ['$type', 'event'] }, '$kind', '$type'] } },
+        count: { $sum: 1 } } }],
+    } },
+  ]).option({ maxTimeMS: 5000 })
+  const { data, meta } = pageResult(result, query, scheduleView)
+  return { data, meta: { ...meta, timeZone, days: result.days.map(row => ({ ...row._id, count: row.count })) } }
+}
+
 export async function upcoming(ownerId, query) {
-  const owner = objectId(ownerId)
   const now = new Date()
   const latest = query.to ?? new Date(now.getTime() + 90 * 86400000)
   const range = dateWindow({ ...query, to: latest })
   const [result] = await Interview.aggregate([
-    { $match: { ownerId: owner, status: 'scheduled', startsAt: range } },
-    { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$startsAt', status: 1, timeZone: 1 } },
-    { $unionWith: { coll: Reminder.collection.name, pipeline: [
-      { $match: { ownerId: owner, sourceId: null, state: { $in: ['pending', 'processing', 'failed'] }, dueAt: range } },
-      { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$dueAt', status: '$state', timeZone: 1 } },
-    ] } },
-    { $unionWith: { coll: Note.collection.name, pipeline: [
-      { $match: { ownerId: owner, kind: 'follow_up', followUpState: 'pending', deletedAt: null, dueAt: range } },
-      { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$dueAt',
-        status: '$followUpState', timeZone: 1, followUpTask: { $literal: true } } },
-    ] } },
+    ...schedulePipeline(ownerId, range),
     ...visibleParents({ active: true }),
     { $set: { overdue: { $lt: ['$at', now] }, orderAt: {
       $cond: [{ $lt: ['$at', now] }, { $subtract: [now, '$at'] }, { $subtract: ['$at', now] }],
     } } },
     facet({ overdue: 1, orderAt: 1, _id: 1 }, query),
   ]).option({ maxTimeMS: 5000 })
-  return pageResult(result, query, row => ({
-    id: String(row._id), kind: row.kind, label: row.label, at: row.at, status: row.status,
-    timeZone: row.timeZone, application: row.application ?? null, followUpTask: Boolean(row.followUpTask),
-  }))
+  return pageResult(result, query, scheduleView)
 }
 
 export async function listNotifications(ownerId, query) {

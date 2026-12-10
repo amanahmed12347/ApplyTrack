@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import mongoose from 'mongoose'
 import { HttpError, readIdempotencyKey, readVersion, respond, validate } from '../http.js'
-import { archiveSchema, createSchema, editSchema, listQuery, statusSchema, timelineQuery } from './validation.js'
+import { archiveSchema, createSchema, duplicateSchema, editSchema, listQuery, repostSchema, statusSchema, timelineQuery } from './validation.js'
+import { checkDuplicates } from './duplicates.js'
 import {
   createApplication, editApplication, getApplication, listActivities, listApplications,
   publicApplication, queueDeletion, setArchived, updateStatus,
@@ -28,6 +29,16 @@ export function applicationRouter({ originGuard, requireSession, requireCsrf }) 
   router.post('/', async (req, res) => {
     const key = readIdempotencyKey(req)
     const { job, replayed } = await createApplication(owner(req), validate(createSchema(zone(req)), req.body), key)
+    respond(res, publicApplication(job), replayed ? 200 : 201, { replayed })
+  })
+
+  router.post('/duplicate-check', async (req, res) => {
+    respond(res, await checkDuplicates(owner(req), validate(duplicateSchema, req.body)))
+  })
+
+  router.post('/:id/posting-instances', async (req, res) => {
+    const { reason, ...data } = validate(repostSchema(zone(req)), req.body)
+    const { job, replayed } = await createApplication(owner(req), data, readIdempotencyKey(req), { reason, id: req.params.id.toLowerCase() })
     respond(res, publicApplication(job), replayed ? 200 : 201, { replayed })
   })
 

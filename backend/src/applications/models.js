@@ -30,6 +30,9 @@ const application = new mongoose.Schema({
   appliedOn: nullable(String),
   hasAppliedOn: { type: Boolean, required: true, default: false },
   submittedAt: nullable(Date),
+  responseRecorded: { type: Boolean, default: false },
+  firstResponseOn: nullable(String),
+  interviewReachedOverride: nullable(Boolean),
   resumeId: nullable(id),
   submittedResume: nullable(submittedResume),
   contacts: { type: [contact], default: [] },
@@ -37,6 +40,8 @@ const application = new mongoose.Schema({
   normalizedTitle: { type: String, required: true },
   normalizedLocation: nullable(String),
   identityKeys: { type: [String], default: [] },
+  postingKeys: { type: [String], default: [] },
+  postingInstanceId: nullable(String),
   archivedAt: nullable(Date),
   deletedAt: nullable(Date),
   scheduleRevision: { type: Number, default: 0 },
@@ -47,6 +52,9 @@ application.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, createdAt: -1, _id:
 application.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, status: 1 })
 application.index({ ownerId: 1, normalizedCompany: 1, normalizedTitle: 1 })
 application.index({ ownerId: 1, resumeId: 1, deletedAt: 1 })
+application.index({ ownerId: 1, postingKeys: 1 }, {
+  partialFilterExpression: { 'postingKeys.0': { $exists: true }, deletedAt: null },
+})
 application.index({ ownerId: 1, identityKeys: 1 }, {
   name: 'unique_posting_identity',
   unique: true,
@@ -64,6 +72,7 @@ const activity = new mongoose.Schema({
   changes: { type: mongoose.Schema.Types.Mixed, default: {}, immutable: true },
 }, { versionKey: false, minimize: false })
 activity.index({ ownerId: 1, applicationId: 1, occurredAt: -1, _id: -1 })
+activity.index({ ownerId: 1, recordedAt: -1, _id: -1 })
 
 const receipt = new mongoose.Schema({
   ownerId, route: { type: String, required: true }, key: { type: String, required: true },

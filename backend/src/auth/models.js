@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   authVersion: { type: Number, required: true, default: 0 },
   scheduleRevision: { type: Number, default: 0 },
   notificationSequence: { type: Number, default: 0 },
+  postingRevision: { type: Number, default: 0 },
   settings: {
     timeZone: { type: String, default: 'UTC' },
     theme: { type: String, default: 'system' },
