@@ -24,6 +24,7 @@ event.index({ ownerId: 1, applicationId: 1, startsAt: 1, _id: 1 })
 
 const reminder = new mongoose.Schema({
   ownerId: reference, applicationId: optional(id), sourceId: optional(id),
+  sourceType: optional(String),
   kind: { type: String, enum: ['interview', 'assessment', 'custom', 'follow_up'], required: true },
   label: { type: String, required: true }, timeZone: { type: String, required: true },
   state: { type: String, enum: ['pending', 'processing', 'sent', 'cancelled', 'expired', 'failed'], default: 'pending' },
@@ -41,6 +42,7 @@ reminder.index({ ownerId: 1, sourceId: 1, scheduleVersion: 1, dueAt: 1 }, {
 
 const notification = new mongoose.Schema({
   ownerId: reference, applicationId: optional(id), sourceId: optional(id), reminderId: reference,
+  sourceType: optional(String),
   deliveryKey: { type: String, required: true, unique: true },
   sequence: { type: Number, required: true },
   kind: { type: String, required: true }, title: { type: String, required: true },

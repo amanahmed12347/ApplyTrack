@@ -7,6 +7,9 @@ import mongoose from 'mongoose'
 import { authRouter } from './auth/router.js'
 import { applicationRouter } from './applications/router.js'
 import { schedulingRouter } from './scheduling/router.js'
+import { notesRouter } from './notes/router.js'
+import { resumeRouter } from './resumes/router.js'
+import { runtimeStorage } from './resumes/storage.js'
 import { errorHandler, HttpError, respond } from './http.js'
 
 export function createApp(config, options) {
@@ -37,6 +40,8 @@ export function createApp(config, options) {
   const auth = authRouter(config, options)
   app.use('/api/v1/auth', auth.router)
   app.use('/api/v1', schedulingRouter(auth))
+  app.use('/api/v1', notesRouter(auth))
+  app.use('/api/v1/resumes', resumeRouter(auth, options?.resumeStorage ?? runtimeStorage(mongoose.connection.name)))
   app.use('/api/v1/applications', applicationRouter(auth))
   app.use('/api', () => { throw new HttpError(404, 'NOT_FOUND', 'API route not found.') })
   const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))

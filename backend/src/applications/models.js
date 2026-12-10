@@ -8,6 +8,12 @@ const salary = new mongoose.Schema({
   min: nullable(Number), max: nullable(Number), currency: { type: String, required: true },
   period: { type: String, enum: Object.keys(salaryPeriods), required: true },
 }, { _id: false })
+const contact = new mongoose.Schema({
+  name: String, role: String, email: nullable(String), phone: nullable(String), notes: nullable(String),
+}, { _id: false })
+const submittedResume = new mongoose.Schema({
+  name: String, versionLabel: String, uploadedAt: Date, sha256: String,
+}, { _id: false })
 
 const application = new mongoose.Schema({
   ownerId,
@@ -24,6 +30,9 @@ const application = new mongoose.Schema({
   appliedOn: nullable(String),
   hasAppliedOn: { type: Boolean, required: true, default: false },
   submittedAt: nullable(Date),
+  resumeId: nullable(id),
+  submittedResume: nullable(submittedResume),
+  contacts: { type: [contact], default: [] },
   normalizedCompany: { type: String, required: true },
   normalizedTitle: { type: String, required: true },
   normalizedLocation: nullable(String),
@@ -37,6 +46,7 @@ const application = new mongoose.Schema({
 application.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, createdAt: -1, _id: -1 })
 application.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, status: 1 })
 application.index({ ownerId: 1, normalizedCompany: 1, normalizedTitle: 1 })
+application.index({ ownerId: 1, resumeId: 1, deletedAt: 1 })
 application.index({ ownerId: 1, identityKeys: 1 }, {
   name: 'unique_posting_identity',
   unique: true,

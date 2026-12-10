@@ -5,11 +5,13 @@ import { Session, User } from './auth/models.js'
 import { initApplications } from './applications/models.js'
 import { startDeletionWorker } from './applications/deletions.js'
 import { initScheduling } from './scheduling/models.js'
+import { Note } from './notes/model.js'
+import { Resume } from './resumes/model.js'
 
 async function start() {
   const config = readConfig()
   await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 5000 })
-  await Promise.all([User.init(), Session.init(), initApplications(), initScheduling()])
+  await Promise.all([User.init(), Session.init(), initApplications(), initScheduling(), Note.init(), Resume.init()])
   const stopWorker = startDeletionWorker()
   const server = createApp(config).listen(config.port, '127.0.0.1', () => {
     console.log('ApplyTrack API listening on http://localhost:' + config.port)

@@ -5,7 +5,7 @@ import { conflict, idempotentCreate, lockParent, lockPreferences, preferences, s
 import { resolveTime } from './validation.js'
 
 export const reminderView = reminder => viewFields({
-  _id: reminder._id, applicationId: reminder.applicationId, sourceId: reminder.sourceId,
+  _id: reminder._id, applicationId: reminder.applicationId, sourceId: reminder.sourceId, sourceType: reminder.sourceType,
   kind: reminder.kind, label: reminder.label, dueAt: reminder.dueAt, timeZone: reminder.timeZone,
   state: reminder.state, version: reminder.version, scheduleVersion: reminder.scheduleVersion,
 })

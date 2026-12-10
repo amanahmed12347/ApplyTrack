@@ -8,6 +8,7 @@ import { identityKeys, normalize } from './identity.js'
 import { fields } from './validation.js'
 import { cancelPending } from '../scheduling/invalidation.js'
 import { terminal } from '../scheduling/common.js'
+import { lockResumeForAssociation } from '../resumes/service.js'
 
 const editable = Object.keys(fields)
 const submittedStatuses = new Set(['applied', 'assessment', 'interview', 'offer', 'rejected'])
@@ -16,12 +17,16 @@ const sameKeyConflict = () => new HttpError(409, 'IDEMPOTENCY_CONFLICT', 'This r
 
 export const notFound = () => new HttpError(404, 'APPLICATION_NOT_FOUND', 'This application is unavailable.')
 export const owned = (ownerId, _id) => ({ ownerId, _id, deletedAt: null })
+const snapshotView = value => value ? {
+  name: value.name, versionLabel: value.versionLabel, uploadedAt: value.uploadedAt,
+} : null
 export const publicApplication = (job, full = true) => ({
   id: String(job._id), company: job.company, title: job.title, location: job.location, status: job.status,
   appliedOn: job.appliedOn, employmentType: job.employmentType, workMode: job.workMode,
   archivedAt: job.archivedAt, createdAt: job.createdAt, version: job.version,
   ...(full && { salary: job.salary, source: job.source, postingUrl: job.postingUrl, description: job.description,
-    submittedAt: job.submittedAt, updatedAt: job.updatedAt }),
+    submittedAt: job.submittedAt, updatedAt: job.updatedAt, contacts: job.contacts ?? [],
+    resumeId: job.resumeId ?? null, submittedResume: snapshotView(job.submittedResume) }),
 })
 
 export async function getApplication(ownerId, id, session = null) {
@@ -54,6 +59,8 @@ export async function createApplication(ownerId, data, key) {
   const payload = Object.fromEntries(editable.map(field => [field, data[field] ?? null]))
   payload.status = data.status
   payload.appliedOn = data.appliedOn ?? null
+  if (data.resumeId) payload.resumeId = data.resumeId
+  if (data.contacts?.length) payload.contacts = data.contacts
   const requestHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
   const filter = { ownerId, route, key }
   const replay = async (receipt, session) => {
@@ -66,8 +73,12 @@ export async function createApplication(ownerId, data, key) {
       const receipt = await IdempotencyReceipt.findOne(filter).session(session).lean()
       if (receipt) return replay(receipt, session)
       const submittedAt = payload.appliedOn || submittedStatuses.has(payload.status) ? new Date() : null
-      const [job] = await Application.create([{ ...payload, ...derived, ownerId, submittedAt }], { session })
+      const submittedResume = payload.resumeId ? await lockResumeForAssociation(ownerId, payload.resumeId, session) : null
+      const [job] = await Application.create([{ ...payload, ...derived, ownerId, submittedAt, submittedResume }], { session })
       const events = [{ type: 'created', changes: { status: { before: null, after: job.status } } }]
+      if (submittedResume) events.push({ type: 'resume_associated', changes: {
+        submittedResume: { before: null, after: snapshotView(submittedResume) },
+      } })
       if (submittedAt) events.push({
         type: 'submitted', effectiveOn: job.appliedOn, changes: { appliedOn: { before: null, after: job.appliedOn } },
       })
@@ -94,7 +105,7 @@ async function changeApplication(ownerId, id, version, changes) {
     return await mongoose.connection.transaction(async session => {
       const current = await getApplication(ownerId, id, session)
       if (current.version !== version) throw stale()
-      const { update, events, cancelReminders } = changes(current)
+      const { update, events, cancelReminders } = await changes(current, session)
       if (!Object.keys(update).length) return current
       const derived = normalized({ ...current, ...update })
       keys = derived.identityKeys
@@ -132,7 +143,7 @@ function submissionUpdate(current, patch, markSubmitted = false) {
 }
 
 export function editApplication(ownerId, id, version, data) {
-  return changeApplication(ownerId, id, version, current => {
+  return changeApplication(ownerId, id, version, async (current, session) => {
     const update = {}
     const changed = {}
     for (const field of editable) {
@@ -143,6 +154,18 @@ export function editApplication(ownerId, id, version, data) {
         : { before: current[field], after: data[field] }
     }
     const events = Object.keys(changed).length ? [{ type: 'details_updated', changes: changed }] : []
+    if (data.contacts !== undefined && !isDeepStrictEqual(data.contacts, current.contacts ?? [])) {
+      update.contacts = data.contacts
+      events.push({ type: 'contacts_updated', changes: {} })
+    }
+    if (data.resumeId !== undefined && data.resumeId !== (current.resumeId ? String(current.resumeId) : null)) {
+      update.resumeId = data.resumeId
+      update.submittedResume = data.resumeId ? await lockResumeForAssociation(ownerId, data.resumeId, session) : null
+      events.push({
+        type: data.resumeId ? current.resumeId ? 'resume_changed' : 'resume_associated' : 'resume_detached',
+        changes: { submittedResume: { before: snapshotView(current.submittedResume), after: snapshotView(update.submittedResume) } },
+      })
+    }
     if (data.submitted === false && data.appliedOn === undefined && current.appliedOn) {
       throw new HttpError(422, 'INVALID_INPUT', 'Clear the application date before correcting the submission marker.')
     }

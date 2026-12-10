@@ -4,14 +4,16 @@ import { Application } from '../applications/models.js'
 import { User } from '../auth/models.js'
 import { Interview, Notification, Reminder } from './models.js'
 import { preferences } from './common.js'
+import { Note } from '../notes/model.js'
 
 const minute = 60000
 const retryDelays = [30000, 2 * minute, 10 * minute, 30 * minute]
 const leaseDuration = minute
 const batchSize = 20
 
-async function claim(now) {
+async function claim(now, ownerId) {
   return Reminder.findOneAndUpdate({
+    ...(ownerId && { ownerId }),
     $or: [{ state: 'pending', nextAttemptAt: { $lte: now } }, { state: 'processing', leaseUntil: { $lte: now } }],
   }, { $set: {
     state: 'processing', leaseOwner: randomUUID(), leaseUntil: new Date(now.getTime() + leaseDuration),
@@ -37,7 +39,14 @@ export async function deliverClaim(row, now = new Date()) {
     if (!current) return false
     let state = 'sent'
     if (!user || !preferences(user).inApp) state = 'cancelled'
-    else if (current.sourceId) {
+    else if (current.sourceType === 'note') {
+      const followUp = await Note.exists({
+        _id: current.sourceId, ownerId: row.ownerId, applicationId: current.applicationId,
+        kind: 'follow_up', followUpState: 'pending', deletedAt: null, scheduleVersion: current.scheduleVersion,
+      }).session(session)
+      if (!followUp) state = 'cancelled'
+      else if (now - current.dueAt > 7 * 86400000) state = 'expired'
+    } else if (current.sourceId) {
       const event = await Interview.findOne({
         _id: current.sourceId, ownerId: row.ownerId, applicationId: current.applicationId,
         status: 'scheduled', scheduleVersion: current.scheduleVersion,
@@ -54,6 +63,7 @@ export async function deliverClaim(row, now = new Date()) {
           { session, timestamps: false, returnDocument: 'after' }).select('notificationSequence').lean()
         await Notification.create([{
           ownerId: current.ownerId, applicationId: current.applicationId, sourceId: current.sourceId,
+          sourceType: current.sourceType,
           reminderId: current._id, deliveryKey, sequence: owner.notificationSequence, kind: current.kind,
           title: current.label, scheduledFor: current.dueAt, timeZone: current.timeZone,
           late: now - current.dueAt > minute,
@@ -68,9 +78,9 @@ export async function deliverClaim(row, now = new Date()) {
   })
 }
 
-export async function processReminderBatch({ clock = () => new Date(), jitter = Math.random } = {}) {
+export async function processReminderBatch({ clock = () => new Date(), jitter = Math.random, ownerId } = {}) {
   for (let i = 0; i < batchSize; i++) {
-    const row = await claim(clock())
+    const row = await claim(clock(), ownerId)
     if (!row) return
     try {
       await deliverClaim(row, clock())

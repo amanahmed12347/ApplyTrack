@@ -4,6 +4,7 @@ import { User } from '../auth/models.js'
 import { Interview, Reminder, Notification } from './models.js'
 import { dateWindow, unavailable } from './common.js'
 import { reminderView } from './reminders.js'
+import { Note } from '../notes/model.js'
 
 export const objectId = value => new mongoose.Types.ObjectId(String(value))
 
@@ -54,6 +55,11 @@ export async function upcoming(ownerId, query) {
       { $match: { ownerId: owner, sourceId: null, state: { $in: ['pending', 'processing', 'failed'] }, dueAt: range } },
       { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$dueAt', status: '$state', timeZone: 1 } },
     ] } },
+    { $unionWith: { coll: Note.collection.name, pipeline: [
+      { $match: { ownerId: owner, kind: 'follow_up', followUpState: 'pending', deletedAt: null, dueAt: range } },
+      { $project: { ownerId: 1, applicationId: 1, kind: 1, label: 1, at: '$dueAt',
+        status: '$followUpState', timeZone: 1, followUpTask: { $literal: true } } },
+    ] } },
     ...visibleParents({ active: true }),
     { $set: { overdue: { $lt: ['$at', now] }, orderAt: {
       $cond: [{ $lt: ['$at', now] }, { $subtract: [now, '$at'] }, { $subtract: ['$at', now] }],
@@ -62,7 +68,7 @@ export async function upcoming(ownerId, query) {
   ]).option({ maxTimeMS: 5000 })
   return pageResult(result, query, row => ({
     id: String(row._id), kind: row.kind, label: row.label, at: row.at, status: row.status,
-    timeZone: row.timeZone, application: row.application ?? null,
+    timeZone: row.timeZone, application: row.application ?? null, followUpTask: Boolean(row.followUpTask),
   }))
 }
 
@@ -84,7 +90,8 @@ export async function listNotifications(ownerId, query) {
     } },
   ]).option({ maxTimeMS: 5000 })
   const { data, meta } = pageResult(result, query, row => ({
-    id: String(row._id), eventId: row.sourceId, application: row.application ?? null,
+    id: String(row._id), eventId: row.sourceType === 'note' ? null : row.sourceId,
+    followUpId: row.sourceType === 'note' ? row.sourceId : null, application: row.application ?? null,
     kind: row.kind, title: row.title, scheduledFor: row.scheduledFor, createdAt: row.createdAt,
     readAt: row.readAt, obsoleteAt: row.obsoleteAt, late: row.late, version: row.version, timeZone: row.timeZone,
   }))

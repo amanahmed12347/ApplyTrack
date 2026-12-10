@@ -4,6 +4,7 @@ import { Interview, Reminder, Notification } from './models.js'
 import { lockParent, lockPreferences, preferences, same, stale } from './common.js'
 import { cancelPending } from './invalidation.js'
 import { getNotification } from './queries.js'
+import { Note } from '../notes/model.js'
 
 export async function changeNotification(ownerId, id, version, read) {
   return mongoose.connection.transaction(async session => {
@@ -50,7 +51,7 @@ export async function savePreferences(ownerId, version, input) {
 }
 
 export async function deleteChildrenBatch(ownerId, applicationId, session, batchSize) {
-  for (const model of [Interview, Reminder, Notification]) {
+  for (const model of [Interview, Reminder, Notification, Note]) {
     const filter = { ownerId, applicationId }
     const ids = await model.find(filter).select('_id').limit(batchSize).session(session).lean()
     if (ids.length) await model.deleteMany({ ...filter, _id: { $in: ids.map(row => row._id) } }, { session })

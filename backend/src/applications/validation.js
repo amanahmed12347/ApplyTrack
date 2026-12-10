@@ -47,11 +47,19 @@ export const fields = {
   source: optionalText(100).optional(), postingUrl: postingUrl.optional(),
   description: optionalText(50000).optional(),
 }
+const resumeId = z.string().regex(/^[a-f0-9]{24}$/i).transform(value => value.toLowerCase()).nullable().optional()
+const contacts = z.array(z.strictObject({
+  name: requiredText(100), role: z.enum(['recruiter', 'hr', 'other']),
+  email: optionalText(254).refine(value => value === null || z.email().safeParse(value).success, 'Enter a valid email address.').optional(),
+  phone: optionalText(50).optional(), notes: optionalText(1000).optional(),
+})).max(10).transform(items => items.map(item => ({
+  ...item, email: item.email ?? null, phone: item.phone ?? null, notes: item.notes ?? null,
+}))).optional()
 export const createSchema = zone => z.strictObject({
-  ...fields, appliedOn: appliedDate(zone).optional(), status: choices(statuses).default('saved'),
+  ...fields, resumeId, contacts, appliedOn: appliedDate(zone).optional(), status: choices(statuses).default('saved'),
 })
 export const editSchema = zone => z.strictObject({
-  ...fields, appliedOn: appliedDate(zone).optional(), submitted: z.boolean().optional(),
+  ...fields, resumeId, contacts, appliedOn: appliedDate(zone).optional(), submitted: z.boolean().optional(),
 }).partial().refine(data => !(data.submitted === false && data.appliedOn), {
   path: ['appliedOn'], message: 'Clear the application date before correcting the submission marker.',
 })

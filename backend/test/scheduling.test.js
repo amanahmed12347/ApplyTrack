@@ -74,7 +74,7 @@ const schedule = (data, client = alice, parent = job, key = randomUUID()) => cli
 const reminder = (data, client = alice, key = randomUUID()) => client.write('/reminders', 'POST',
   { label: 'Review posting', dueAt: hours(2).toISOString(), timeZone: 'UTC', ...data }, { key })
 const update = (path, method, data, item, client = alice) => client.write(path, method, data, { version: item.version })
-const tick = when => processReminderBatch({ clock: () => when, jitter: () => 0.5 })
+const tick = when => processReminderBatch({ clock: () => when, jitter: () => 0.5, ownerId: alice.owner })
 
 before(async () => {
   const uri = new URL(process.env.TEST_MONGO_URI)
