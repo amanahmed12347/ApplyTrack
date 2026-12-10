@@ -23,6 +23,7 @@ const eventLabels = {
   follow_up_scheduled: 'Follow-up scheduled', follow_up_rescheduled: 'Follow-up rescheduled',
   follow_up_completed: 'Follow-up completed', follow_up_cancelled: 'Follow-up cancelled', follow_up_updated: 'Follow-up updated',
   resume_associated: 'Resume associated', resume_changed: 'Resume association changed', resume_detached: 'Resume detached',
+  hiring_facts_updated: 'Hiring facts updated', posting_instance_created: 'Deliberate repost recorded',
 }
 const fieldLabels = {
   company: 'Company', title: 'Job title', status: 'Status', location: 'Location', employmentType: 'Employment type',
@@ -31,6 +32,7 @@ const fieldLabels = {
   eventLabel: 'Activity', eventStatus: 'Activity status', schedule: 'Schedule', outcome: 'Outcome',
   reminderOffsets: 'Reminder offsets', reminderTimes: 'Fixed reminder times',
   submittedResume: 'Resume version', followUpSchedule: 'Due time', followUpState: 'Follow-up state', noteKind: 'Note category',
+  responseRecorded: 'Employer response recorded', firstResponseOn: 'First response date', interviewReachedOverride: 'Interview stage correction',
 }
 
 function pay(salary) {
@@ -48,6 +50,7 @@ function eventValue(field, value) {
   if (field === 'workMode') return workModes[value]
   if (field === 'salary') return pay(value)
   if (field === 'appliedOn') return dateOnly(value)
+  if (field === 'firstResponseOn') return dateOnly(value)
   if (field === 'eventStatus') return eventStates[value]
   if (field === 'schedule') return [value.startsAt, value.endsAt].filter(Boolean).map(date => scheduleTime(date, value.timeZone)).join(' – ')
   if (field === 'followUpSchedule') return scheduleTime(value.dueAt, value.timeZone) +
@@ -157,6 +160,7 @@ function CurrentApplication({ job, refetch }) {
           <div><dt>Date saved</dt><dd>{instant(job.createdAt)}</dd></div>
           <div><dt>Actual application date</dt><dd>{dateOnly(job.appliedOn)}</dd></div>
           <div><dt>Submission</dt><dd>{job.submittedAt ? 'Recorded' : 'Not recorded'}</dd></div>
+          <div><dt>Employer response</dt><dd>{job.responseRecorded ? job.firstResponseOn ? dateOnly(job.firstResponseOn) : 'Recorded · date unknown' : 'Not recorded'}</dd></div>
           <div><dt>Job posting</dt><dd>{job.postingUrl ? <a className="text-link" href={job.postingUrl} target="_blank" rel="noopener noreferrer">Open job posting ↗</a> : 'Unknown'}</dd></div>
         </dl>
         <h3>Job description</h3>

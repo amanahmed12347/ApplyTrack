@@ -40,7 +40,7 @@ export function AuthPage({ register = false }) {
   const session = useSession()
   const candidate = location.state?.returnTo
   const destination = typeof candidate === 'string' &&
-    /^\/workspace(?:\/security|\/upcoming|\/resumes|\/notifications(?:\/preferences)?|\/(?:interviews|follow-ups)\/[a-f0-9]{24}|\/applications(?:\/(?:new|[a-f0-9]{24}(?:\/edit)?))?)?$/.test(candidate)
+    /^\/workspace(?:\/security|\/upcoming|\/calendar|\/resumes|\/notifications(?:\/preferences)?|\/(?:interviews|follow-ups)\/[a-f0-9]{24}|\/applications(?:\/(?:new|board|[a-f0-9]{24}(?:\/edit)?))?)?$/.test(candidate)
     ? candidate : '/workspace'
   const mutation = useMutation({
     mutationFn: values => write('POST', register ? '/auth/register' : '/auth/login', values),

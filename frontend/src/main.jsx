@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, Link, RouterProvider } from 'react-router'
 import { AuthPage, Landing } from './AuthPages.jsx'
-import { Overview, Security, Workspace } from './Workspace.jsx'
+import { Security, Workspace } from './Workspace.jsx'
+import { Dashboard } from './dashboard/Dashboard.jsx'
+import { Board } from './applications/Board.jsx'
+import { Calendar } from './scheduling/Calendar.jsx'
 import { Applications } from './applications/Applications.jsx'
 import { ApplicationForm, EditApplication } from './applications/ApplicationForm.jsx'
 import { ApplicationDetails } from './applications/ApplicationDetails.jsx'
@@ -20,14 +23,16 @@ const router = createBrowserRouter([
   { path: '/register', element: <AuthPage key="register" register /> },
   { path: '/login', element: <AuthPage key="login" /> },
   { path: '/workspace', element: <Workspace />, children: [
-    { index: true, element: <Overview /> },
+    { index: true, element: <Dashboard /> },
     { path: 'security', element: <Security /> },
     { path: 'applications', element: <Applications /> },
+    { path: 'applications/board', element: <Board /> },
     { path: 'applications/new', element: <ApplicationForm /> },
     { path: 'applications/:id', element: <ApplicationDetails /> },
     { path: 'applications/:id/edit', element: <EditApplication /> },
     { path: 'interviews/:id', element: <EventDetails /> },
     { path: 'upcoming', element: <Upcoming /> },
+    { path: 'calendar', element: <Calendar /> },
     { path: 'notifications', element: <Notifications /> },
     { path: 'notifications/preferences', element: <NotificationPreferences /> },
     { path: 'resumes', element: <Resumes /> },

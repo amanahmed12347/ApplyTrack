@@ -193,7 +193,7 @@ export function ScheduleEditor({ editor, close, done, defaultOffsets = [1440, 60
           {occurrence('due')}
         </> : <>
           <Control label="Start date and time" name="startsLocal" type="datetime-local" step="1" required
-            defaultValue={localInput(event?.startsAt, timeZone)} error={error} />
+            defaultValue={event ? localInput(event.startsAt, timeZone) : editor.initialLocal ?? ''} error={error} />
           {occurrence('starts')}
           <Control label="End date and time" name="endsLocal" type="datetime-local" step="1"
             defaultValue={localInput(event?.endsAt, timeZone)} error={error} />

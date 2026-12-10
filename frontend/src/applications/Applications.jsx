@@ -99,7 +99,10 @@ export function Applications() {
   return <>
     <div className="page-heading">
       <div><h1>Applications</h1><p className="muted">Manage your saved jobs and track your progress.</p></div>
-      <Link className="button primary" to={applicationsPath + '/new'}>Add application</Link>
+      <div className="action-row">
+        <Link className="button secondary" to={applicationsPath + '/board'}>Board view</Link>
+        <Link className="button primary" to={applicationsPath + '/new'}>Add application</Link>
+      </div>
     </div>
     <div className="view-toggle" aria-label="Application view">
       <button type="button" aria-pressed={!archived} onClick={() => changeView(false)}>Active</button>

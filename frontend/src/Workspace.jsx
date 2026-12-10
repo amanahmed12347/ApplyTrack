@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, NavLink, Outlet, useLocation, useOutletContext } from 'react-router'
+import { Navigate, NavLink, Outlet, useLocation, useOutletContext } from 'react-router'
 import { errorCode, read, setSession, useSession, write } from './api.js'
 import { Brand, Failure, Field, formValues, passwordHint } from './ui.jsx'
 import { NotificationBell } from './scheduling/Notifications.jsx'
@@ -24,10 +24,12 @@ export function Workspace() {
     <aside className="sidebar">
       <Brand />
       <nav aria-label="Workspace" className="workspace-nav">
-        <NavLink to="/workspace" end><span aria-hidden="true">▦</span> Workspace</NavLink>
+        <NavLink to="/workspace" end><span aria-hidden="true">▦</span> Dashboard</NavLink>
         <NavLink to="/workspace/applications"><span aria-hidden="true">▤</span> Applications</NavLink>
         <NavLink to="/workspace/upcoming"><span aria-hidden="true">▣</span> Upcoming</NavLink>
+        <NavLink to="/workspace/calendar"><span aria-hidden="true">▦</span> Calendar</NavLink>
         <NavLink to="/workspace/resumes"><span aria-hidden="true">▧</span> Resumes</NavLink>
+        <NavLink to="/workspace/notifications"><span aria-hidden="true">◇</span> Notifications</NavLink>
         <NavLink to="/workspace/security"><span aria-hidden="true">◇</span> Account security</NavLink>
       </nav>
     </aside>
@@ -45,18 +47,6 @@ export function Workspace() {
       </main>
     </div>
   </div>
-}
-
-export function Overview() {
-  const { user } = useOutletContext()
-  return <>
-    <h1>Your workspace</h1>
-    <div className="panel overview">
-      <h2>Welcome, {user.displayName}</h2>
-      <p className="muted">You’re signed in as {user.email}.</p>
-      <Link className="button secondary" to="/workspace/applications">View applications <span aria-hidden="true">→</span></Link>
-    </div>
-  </>
 }
 
 const dateLabel = value => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })

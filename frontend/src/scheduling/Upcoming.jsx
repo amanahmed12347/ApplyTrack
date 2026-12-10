@@ -77,7 +77,8 @@ export function Upcoming() {
 
   return <>
     <div className="page-heading"><div><h1>Upcoming</h1><p className="muted">Your recruitment agenda · {zone}</p></div>
-      <button className="button primary" onClick={() => open({ mode: 'reminder', kind: 'custom' })}>Add reminder</button></div>
+      <div className="action-row"><Link className="button secondary" to="/workspace/calendar">Calendar view</Link>
+        <button className="button primary" onClick={() => open({ mode: 'reminder', kind: 'custom' })}>Add reminder</button></div></div>
     {notice && <p role="status" className="notice success">{notice}</p>}
     {query.isPending && <p role="status" className="muted">Loading agenda…</p>}
     <ApplicationError error={query.error} retry={query.refetch} />

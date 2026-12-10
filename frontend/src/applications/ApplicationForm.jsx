@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import { employmentTypes, salaryPeriods, statuses, workModes } from '../../../shared/applications.js'
-import { errorCode } from '../api.js'
+import { errorCode, write } from '../api.js'
 import { applicationsPath, detailPath, useApplicationQuery, useApplicationWrite } from './api.js'
 import { ApplicationError, ConfirmDialog, Control, Options } from './components.jsx'
 import { ResumeSelector } from '../records/Resumes.jsx'
+import { DuplicateReview } from './DuplicateReview.jsx'
 
 const textFields = ['company', 'title', 'location', 'employmentType', 'workMode', 'source', 'postingUrl', 'description', 'appliedOn', 'resumeId']
 
@@ -17,14 +18,23 @@ function formPayload(form, editing) {
   data.salary = Object.values(salary).some(value => value !== null) ? {
     ...salary, currency: salary.currency?.toUpperCase() ?? '', period: salary.period ?? '',
   } : null
-  if (editing) data.submitted = values.has('submitted')
+  if (editing) {
+    data.submitted = values.has('submitted')
+    data.responseRecorded = values.has('responseRecorded') || Boolean(get('firstResponseOn'))
+    data.firstResponseOn = get('firstResponseOn')
+    const interview = get('interviewReachedOverride')
+    data.interviewReachedOverride = interview === 'automatic' ? null : interview === 'yes'
+  }
   else data.status = get('status')
   return data
 }
 
 function baseline(job) {
   const data = Object.fromEntries(textFields.map(name => [name, job[name] ?? null]))
-  return { ...data, salary: job.salary ?? null, submitted: Boolean(job.submittedAt) }
+  return {
+    ...data, salary: job.salary ?? null, submitted: Boolean(job.submittedAt), responseRecorded: Boolean(job.responseRecorded),
+    firstResponseOn: job.firstResponseOn ?? null, interviewReachedOverride: job.interviewReachedOverride ?? null,
+  }
 }
 
 function equivalent(a, b) {
@@ -58,6 +68,9 @@ export function ApplicationForm({ initialJob, reload }) {
   const [comparison, setComparison] = useState(null)
   const [reviewing, setReviewing] = useState(false)
   const [rebaseReady, setRebaseReady] = useState(false)
+  const [review, setReview] = useState(null)
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState(null)
   const form = useRef(null)
   const leaving = useRef(false)
   const request = useRef(null)
@@ -106,16 +119,41 @@ export function ApplicationForm({ initialJob, reload }) {
     })
   }
 
-  function submit(event) {
-    event.preventDefault()
-    const data = draft()
+  function save(data, repost) {
     if (editing) {
       mutation.mutate({ method: 'PATCH', path: '/' + initial.id, version, data })
       return
     }
-    const serialized = JSON.stringify(data)
+    const route = repost ? '/' + repost.id + '/posting-instances' : ''
+    const payload = repost ? { ...data, reason: repost.reason } : data
+    const serialized = JSON.stringify([route, payload])
     if (request.current?.serialized !== serialized) request.current = { serialized, key: crypto.randomUUID() }
-    mutation.mutate({ method: 'POST', data, key: request.current.key })
+    mutation.mutate({ method: 'POST', path: route, data: payload, key: request.current.key })
+  }
+
+  async function check(data = draft(), refresh = false) {
+    const { company, title, location, postingUrl } = formPayload(form.current, editing)
+    setChecking(true)
+    setCheckError(null)
+    try {
+      const result = await write('POST', '/applications/duplicate-check', {
+        company, title, location, postingUrl, ...(editing && { excludeApplicationId: initial.id }),
+      })
+      if (result.data.confirmed.length || result.data.possible.length) setReview({ matches: result.data, data })
+      else if (!refresh) save(data)
+    } catch (error) {
+      setCheckError(error)
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    mutation.reset()
+    const data = draft()
+    if (editing && !['company', 'title', 'location', 'postingUrl'].some(field => field in data)) save(data)
+    else void check(data)
   }
 
   const current = name => initial?.[name] ?? ''
@@ -128,6 +166,7 @@ export function ApplicationForm({ initialJob, reload }) {
     </div>
     <form ref={form} className="application-form" onChange={() => setDirty(true)} onSubmit={submit}>
       <ApplicationError error={error} />
+      <ApplicationError error={checkError} />
       {stale && <div className="panel conflict-panel">
         <p>Your draft is still here. Review the latest saved values before applying your edits.</p>
         <button type="button" className="button secondary" disabled={reviewing} onClick={reviewLatest}>{reviewing ? 'Loading…' : 'Review latest version'}</button>
@@ -200,11 +239,30 @@ export function ApplicationForm({ initialJob, reload }) {
           I submitted this application. Clear the date too if correcting a mistaken submission.
         </label>}
       </fieldset>
+      {editing && <fieldset className="panel form-section">
+        <legend>Recorded hiring progress</legend>
+        <label className="checkbox-label"><input name="responseRecorded" type="checkbox" defaultChecked={initial.responseRecorded} />
+          Employer response received</label>
+        <div className="form-grid">
+          <Control label="First response date" name="firstResponseOn" type="date" defaultValue={current('firstResponseOn')} error={error}
+            hint="Optional. Clear this date and uncheck the box to remove a response." />
+          <Control label="Reached interview stage" name="interviewReachedOverride"
+            defaultValue={initial.interviewReachedOverride == null ? 'automatic' : initial.interviewReachedOverride ? 'yes' : 'no'}>
+            {props => <select {...props}><Options labels={{ automatic: 'Use recorded interview evidence', yes: 'Yes', no: 'No' }} /></select>}
+          </Control>
+        </div>
+      </fieldset>}
       <div className="action-row form-footer">
-        <button className="button primary" disabled={mutation.isPending || stale}>{mutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Save application'}</button>
+        <button className="button primary" disabled={mutation.isPending || checking || stale}>
+          {checking ? 'Checking duplicates…' : mutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Save application'}
+        </button>
         <Link className="button secondary" to={back} state={location.state}>Cancel</Link>
       </div>
     </form>
+    {review && <DuplicateReview matches={review.matches} editing={editing} pending={mutation.isPending || checking}
+      error={error ?? checkError} close={() => setReview(null)} refresh={() => check(review.data, true)}
+      separate={() => { setReview(null); save(review.data) }}
+      repost={(id, reason) => save(review.data, { id, reason })} />}
     {blocker.state === 'blocked' && <ConfirmDialog
       title="Discard unsaved changes?" action="Discard changes" pending={false}
       onCancel={() => blocker.reset()} onConfirm={() => blocker.proceed()}>
@@ -217,4 +275,5 @@ const fieldLabels = {
   company: 'Company', title: 'Job title', location: 'Location', employmentType: 'Employment type', workMode: 'Work mode',
   source: 'Source', postingUrl: 'Posting URL', description: 'Description', appliedOn: 'Application date', salary: 'Salary', submitted: 'Submission recorded',
   resumeId: 'Resume version',
+  responseRecorded: 'Employer response recorded', firstResponseOn: 'First response date', interviewReachedOverride: 'Reached interview stage',
 }

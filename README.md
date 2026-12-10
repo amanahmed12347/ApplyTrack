@@ -1,6 +1,6 @@
 # ApplyTrack
 
-ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, interview and assessment scheduling, an upcoming agenda, in-app reminders, private resume versions, application notes, recruiter contacts, and follow-up tasks.
+ApplyTrack is a private job-search workspace with a dashboard, application list and board, calendar, hiring history, interviews and assessments, follow-ups, in-app reminders, private resume versions, notes, and recruiter contacts.
 
 ## Stack
 
@@ -80,6 +80,15 @@ Schedule interviews and assessments from an application. **Upcoming** groups sch
 
 Use **Resumes** to upload private PDFs, track scan state, rename, download or archive immutable versions. Select a ready version on an application and explicitly change or detach it when needed. The application detail page also holds plain-text notes, recruiter contacts, and follow-ups with a due time, optional reminder and outcome.
 
+Use **Dashboard** to review counts, hiring rates, recent activity and upcoming work. **Board view** shows active applications in seven paginated status columns. Use the status controls to move a card and choose what happens to its reminders. **Calendar** shows activities and reminders in the workspace time zone. Select a date to see its items, schedule an activity, or open an event to reschedule it.
+
+### Analytics definitions
+
+- Total counts tracked application records, including saved jobs. Status counts reflect the current status. A submission requires the existing submission marker. Monthly bars count known actual application dates and include zero months. Unknown dates are shown separately.
+- Response rate divides applications with an explicitly recorded employer response by submitted applications. Record or correct the response in **Edit application**. A response can be recorded without a known response date.
+- Interview conversion counts distinct submitted applications that have reached Interview status or have a scheduled or completed interview. Multiple rounds count once. The dashboard uses existing activity history and interview records, and you can correct the interview fact in **Edit application**.
+- Both rates show their numerator and denominator. A zero denominator displays **Not enough data**. An explicit submission-date cohort excludes unknown dates. Default metrics exclude archived and deleted records.
+
 ## API
 
 All endpoints use the `/api/v1` prefix.
@@ -120,6 +129,11 @@ All endpoints use the `/api/v1` prefix.
 | GET, PATCH, DELETE | /notes/:id | View, edit, reschedule or delete a note |
 | POST | /notes/:id/complete, /notes/:id/cancel | Complete or cancel a follow-up |
 | GET | /follow-ups | List follow-ups by state and date, with an overdue filter |
+| GET | /dashboard/summary, /dashboard/monthly | Current totals, hiring rates, and date-only monthly submission counts |
+| GET | /dashboard/recent, /dashboard/commitments | Recent applications and activity, scheduled events, and follow-up counts |
+| GET | /activities/calendar | Activities and reminders for an inclusive local date range, up to 93 days |
+| POST | /applications/duplicate-check | Review confirmed and possible matches from the signed-in account |
+| POST | /applications/:id/posting-instances | Create a deliberate repost from a confirmed match, with a reason and idempotency key |
 
 ## Technical decisions
 
@@ -130,7 +144,7 @@ All endpoints use the `/api/v1` prefix.
 - Rate limits run in memory for a single API process. A multi-instance deployment would need a shared limiter and a trusted proxy configuration for client IPs.
 - Application and history writes use the same MongoDB transaction. Application dates are calendar dates, separate from the time a record was saved and the time a submission was recorded. Leaving the application date blank preserves it as unknown.
 - Application creation requires an `Idempotency-Key` (a UUID works). The same key and data return the existing record during the receipt window (at least 24 hours). Reusing the key with different data returns 409. Edits, status changes, archive and restore, and deletion require the record's `If-Match` version. A stale version returns 409.
-- MongoDB enforces confirmed posting identities per owner, including archived records. URLs keep job-identifying parameters and drop known trackers. Generic listing pages and missing URLs can be saved without a posting identity. A duplicate conflict includes the owner's existing application ID when available.
+- MongoDB enforces confirmed posting identities per owner, including archived records. URLs keep job-identifying parameters and drop known trackers. Possible matches use normalized company and title with the same or unknown location. They warn without blocking a separate save. The duplicate review can open or restore an owned match. A deliberate repost requires a reason and a shared confirmed identity, then receives a server-generated posting-instance ID. Normal saves continue to detect reposts even after the original record is deleted.
 - The API runs a small cleanup worker that resumes durable deletion tasks when it restarts. A 202 response confirms that the application is hidden and cleanup is queued. Each cleanup batch uses a transaction and retries failed work.
 - Interviews and assessments share one collection and have their own status. Event and reminder creates use `Idempotency-Key`. Scheduling and notification edits use `If-Match`. Event writes accept explicit instants with an offset or local date-time values with an IANA zone. Ambiguous local times require the earlier or later occurrence. ApplyTrack stores UTC instants and retains the selected zone. Overlap checks allow a one-hour window when an event has no end time.
 - Reminders default to 24 hours and 1 hour before events. A reschedule commits the new schedule, history, and replacement reminders together. Delivered notifications remain readable and show when they refer to a previous schedule. Archiving cancels pending reminders, and restoring keeps them cancelled. Moving into Offer, Rejected or Withdrawn cancels pending reminders unless the user chooses to keep them. Event status stays independent.
