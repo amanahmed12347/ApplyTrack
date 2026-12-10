@@ -5,9 +5,16 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true },
   passwordHash: { type: String, required: true, select: false },
   authVersion: { type: Number, required: true, default: 0 },
+  scheduleRevision: { type: Number, default: 0 },
+  notificationSequence: { type: Number, default: 0 },
   settings: {
     timeZone: { type: String, default: 'UTC' },
     theme: { type: String, default: 'system' },
+    notifications: {
+      inApp: { type: Boolean, default: true },
+      eventOffsetsMinutes: { type: [Number], default: [1440, 60] },
+      version: { type: Number, default: 1 },
+    },
   },
 }, { timestamps: true })
 

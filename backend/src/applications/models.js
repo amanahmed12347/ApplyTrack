@@ -30,6 +30,7 @@ const application = new mongoose.Schema({
   identityKeys: { type: [String], default: [] },
   archivedAt: nullable(Date),
   deletedAt: nullable(Date),
+  scheduleRevision: { type: Number, default: 0 },
   version: { type: Number, required: true, default: 1 },
 }, { timestamps: true, versionKey: false })
 
@@ -56,7 +57,7 @@ activity.index({ ownerId: 1, applicationId: 1, occurredAt: -1, _id: -1 })
 
 const receipt = new mongoose.Schema({
   ownerId, route: { type: String, required: true }, key: { type: String, required: true },
-  requestHash: { type: String, required: true }, applicationId: { type: id, required: true },
+  requestHash: { type: String, required: true }, applicationId: id, resourceId: id,
   expiresAt: { type: Date, required: true, expires: 0 },
 }, { versionKey: false })
 receipt.index({ ownerId: 1, route: 1, key: 1 }, { unique: true, name: 'unique_create_receipt' })

@@ -1,20 +1,11 @@
 import { Router } from 'express'
 import mongoose from 'mongoose'
-import { HttpError, respond, validate } from '../http.js'
+import { HttpError, readIdempotencyKey, readVersion, respond, validate } from '../http.js'
 import { archiveSchema, createSchema, editSchema, listQuery, statusSchema, timelineQuery } from './validation.js'
 import {
   createApplication, editApplication, getApplication, listActivities, listApplications,
   publicApplication, queueDeletion, setArchived, updateStatus,
 } from './service.js'
-
-function readVersion(req) {
-  const header = req.get('If-Match')
-  if (!header) throw new HttpError(428, 'VERSION_REQUIRED', 'Include the application version.')
-  const value = /^(?:([1-9]\d*)|"([1-9]\d*)")$/.exec(header)
-  const version = Number(value?.[1] ?? value?.[2])
-  if (!Number.isSafeInteger(version)) throw new HttpError(400, 'INVALID_VERSION', 'Enter a valid application version.')
-  return version
-}
 
 export function applicationRouter({ originGuard, requireSession, requireCsrf }) {
   const router = Router()
@@ -35,10 +26,7 @@ export function applicationRouter({ originGuard, requireSession, requireCsrf }) 
   })
 
   router.post('/', async (req, res) => {
-    const key = req.get('Idempotency-Key') ?? ''
-    if (!/^[\w-]{16,128}$/.test(key)) {
-      throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Include a valid request key (16–128 letters, digits, underscores or hyphens).')
-    }
+    const key = readIdempotencyKey(req)
     const { job, replayed } = await createApplication(owner(req), validate(createSchema(zone(req)), req.body), key)
     respond(res, publicApplication(job), replayed ? 200 : 201, { replayed })
   })

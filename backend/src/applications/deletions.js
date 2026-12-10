@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { Application, ApplicationActivity, DeletionTask } from './models.js'
+import { deleteChildrenBatch } from '../scheduling/notifications.js'
 
 const batchSize = 250
 
@@ -22,6 +23,7 @@ export async function processDeletionTasks({ now = new Date() } = {}) {
           await ApplicationActivity.deleteMany({ ...children, _id: { $in: activities.map(item => item._id) } }, { session })
         }
         if (activities.length === batchSize) return
+        if (!await deleteChildrenBatch(ownerId, applicationId, session, batchSize)) return
         await Application.deleteOne({ _id: applicationId, ownerId, deletedAt: { $ne: null } }, { session })
         await DeletionTask.deleteOne({ _id: task._id }, { session })
       })

@@ -59,6 +59,7 @@ export const statusSchema = zone => z.strictObject({
   status: choices(statuses), reason: optionalText(1000).optional(),
   effectiveOn: appliedDate(zone).optional(),
   appliedOn: appliedDate(zone).optional(),
+  terminalReminderChoice: z.enum(['keep', 'cancel']).optional(),
 })
 export const archiveSchema = z.strictObject({ archived: z.boolean() })
 

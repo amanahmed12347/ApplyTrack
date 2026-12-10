@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser'
 import mongoose from 'mongoose'
 import { authRouter } from './auth/router.js'
 import { applicationRouter } from './applications/router.js'
+import { schedulingRouter } from './scheduling/router.js'
 import { errorHandler, HttpError, respond } from './http.js'
 
 export function createApp(config, options) {
@@ -20,7 +21,7 @@ export function createApp(config, options) {
     strictTransportSecurity: config.production ? undefined : false,
     contentSecurityPolicy: config.production ? undefined : { directives: { upgradeInsecureRequests: null } },
   }))
-  app.use('/api/v1/applications', express.json({ limit: '384kb' }))
+  app.use(['/api/v1/applications', '/api/v1/interviews'], express.json({ limit: '384kb' }))
   app.use(express.json({ limit: '32kb' }))
   app.use(cookieParser())
   app.get('/api/v1/health/live', (req, res) => respond(res, { status: 'ok' }))
@@ -35,6 +36,7 @@ export function createApp(config, options) {
   })
   const auth = authRouter(config, options)
   app.use('/api/v1/auth', auth.router)
+  app.use('/api/v1', schedulingRouter(auth))
   app.use('/api/v1/applications', applicationRouter(auth))
   app.use('/api', () => { throw new HttpError(404, 'NOT_FOUND', 'API route not found.') })
   const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))

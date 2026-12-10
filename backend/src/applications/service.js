@@ -6,6 +6,8 @@ import { Application, ApplicationActivity, DeletionTask, IdempotencyReceipt } fr
 import { appendActivities } from './activities.js'
 import { identityKeys, normalize } from './identity.js'
 import { fields } from './validation.js'
+import { cancelPending } from '../scheduling/invalidation.js'
+import { terminal } from '../scheduling/common.js'
 
 const editable = Object.keys(fields)
 const submittedStatuses = new Set(['applied', 'assessment', 'interview', 'offer', 'rejected'])
@@ -92,7 +94,7 @@ async function changeApplication(ownerId, id, version, changes) {
     return await mongoose.connection.transaction(async session => {
       const current = await getApplication(ownerId, id, session)
       if (current.version !== version) throw stale()
-      const { update, events } = changes(current)
+      const { update, events, cancelReminders } = changes(current)
       if (!Object.keys(update).length) return current
       const derived = normalized({ ...current, ...update })
       keys = derived.identityKeys
@@ -102,6 +104,7 @@ async function changeApplication(ownerId, id, version, changes) {
         { session, returnDocument: 'after', runValidators: true },
       ).lean()
       if (!job) throw stale()
+      if (cancelReminders) await cancelPending({ ownerId, applicationId: id }, session)
       await appendActivities(job, events, session)
       return job
     })
@@ -168,7 +171,7 @@ export function updateStatus(ownerId, id, version, data) {
       Object.assign(update, submission.update)
       events.push(submission.event)
     }
-    return { update, events }
+    return { update, events, cancelReminders: update.status && terminal.has(update.status) && data.terminalReminderChoice !== 'keep' }
   })
 }
 
@@ -177,6 +180,7 @@ export function setArchived(ownerId, id, version, archived) {
     update: archived === Boolean(current.archivedAt) ? {} : { archivedAt: archived ? new Date() : null },
     events: [{ type: archived ? 'archived' : 'restored',
       changes: { archived: { before: Boolean(current.archivedAt), after: archived } } }],
+    cancelReminders: archived,
   }))
 }
 
@@ -186,6 +190,7 @@ export async function queueDeletion(ownerId, id, version) {
     if (app.version !== version) throw stale()
     const now = new Date()
     await Application.updateOne(owned(ownerId, id), { $set: { deletedAt: now }, $inc: { version: 1 } }, { session })
+    await cancelPending({ ownerId, applicationId: id }, session)
     const [task] = await DeletionTask.create([{ ownerId, applicationId: id, nextAttemptAt: now }], { session })
     return { id: task.id, status: 'pending' }
   })

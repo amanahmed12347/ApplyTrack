@@ -9,6 +9,23 @@ export function respond(res, data, status = 200, meta = {}) {
   res.status(status).json({ data, meta: { requestId: res.locals.requestId, ...meta } })
 }
 
+export function readVersion(req) {
+  const header = req.get('If-Match')
+  if (!header) throw new HttpError(428, 'VERSION_REQUIRED', 'Include the current record version.')
+  const value = /^(?:([1-9]\d*)|"([1-9]\d*)")$/.exec(header)
+  const version = Number(value?.[1] ?? value?.[2])
+  if (!Number.isSafeInteger(version)) throw new HttpError(400, 'INVALID_VERSION', 'Enter a valid version.')
+  return version
+}
+
+export function readIdempotencyKey(req) {
+  const key = req.get('Idempotency-Key') ?? ''
+  if (!/^[\w-]{16,128}$/.test(key)) {
+    throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'Include a valid request key (16–128 letters, digits, underscores or hyphens).')
+  }
+  return key
+}
+
 export function validate(schema, input) {
   const result = schema.safeParse(input)
   if (result.success) return result.data
