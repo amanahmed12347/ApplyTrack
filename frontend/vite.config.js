@@ -9,7 +9,14 @@ const root = fileURLToPath(new URL('./', import.meta.url))
 
 export default defineConfig(({ command }) => {
   const config = { root, plugins: [react(), tailwindcss()] }
-  if (command === 'build') return config
+  if (command === 'build') return {
+    ...config,
+    build: { rollupOptions: { output: {
+      manualChunks(id) {
+        if (id.includes('/node_modules/')) return 'vendor'
+      },
+    } } },
+  }
   const envFile = readFileSync(new URL('../.env', import.meta.url), 'utf8')
   const settings = parseEnv(envFile)
   const port = process.env.PORT ?? settings.PORT ?? '4100'

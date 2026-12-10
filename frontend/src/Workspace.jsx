@@ -27,6 +27,7 @@ export function Workspace() {
         <NavLink to="/workspace" end><span aria-hidden="true">▦</span> Workspace</NavLink>
         <NavLink to="/workspace/applications"><span aria-hidden="true">▤</span> Applications</NavLink>
         <NavLink to="/workspace/upcoming"><span aria-hidden="true">▣</span> Upcoming</NavLink>
+        <NavLink to="/workspace/resumes"><span aria-hidden="true">▧</span> Resumes</NavLink>
         <NavLink to="/workspace/security"><span aria-hidden="true">◇</span> Account security</NavLink>
       </nav>
     </aside>

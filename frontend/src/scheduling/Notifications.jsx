@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { detailPath } from '../applications/api.js'
 import { ApplicationError, ConfirmDialog, Control, Pagination } from '../applications/components.jsx'
 import { ZoneField } from './Editor.jsx'
+import { followUpPath } from '../records/Notes.jsx'
 import {
   eventKinds, eventPath, inboxPath, parseOffsets, preferencesPath, scheduleTime,
   useDisplayZone, useScheduleQuery, useScheduleWrite,
@@ -10,6 +11,7 @@ import {
 
 const notificationPoll = { refetchInterval: 30000, refetchIntervalInBackground: false }
 function Target({ item, close }) {
+  if (item.followUpId) return <Link className="text-link" onClick={close} to={followUpPath(item.followUpId)}>Open follow-up</Link>
   if (item.eventId) return <Link className="text-link" onClick={close} to={eventPath(item.eventId)}>Open activity</Link>
   if (item.application) return <Link className="text-link" onClick={close} to={detailPath(item.application.id)}>Open application</Link>
   return <Link className="text-link" onClick={close} to="/workspace/upcoming">Open agenda</Link>

@@ -62,7 +62,7 @@ const activity = new mongoose.Schema({
   effectiveOn: { ...nullable(String), immutable: true },
   reason: { ...nullable(String), maxlength: 1000, immutable: true },
   changes: { type: mongoose.Schema.Types.Mixed, default: {}, immutable: true },
-}, { versionKey: false })
+}, { versionKey: false, minimize: false })
 activity.index({ ownerId: 1, applicationId: 1, occurredAt: -1, _id: -1 })
 
 const receipt = new mongoose.Schema({

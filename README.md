@@ -1,6 +1,6 @@
 # ApplyTrack
 
-ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, interview and assessment scheduling, an upcoming agenda, and in-app reminders.
+ApplyTrack is a private job-search workspace. It includes account and session controls, application management, seven hiring statuses, a per-application timeline, interview and assessment scheduling, an upcoming agenda, in-app reminders, private resume versions, application notes, recruiter contacts, and follow-up tasks.
 
 ## Stack
 
@@ -35,13 +35,26 @@ React, JavaScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query o
 
    Open [http://localhost:5173](http://localhost:5173). The frontend proxies API requests to port 4100. The database creates the development and testing databases when their collections are initialized. Use the supplied unauthenticated MongoDB command for local development only.
 
-5. Start the reminder worker in a third PowerShell window at the repository root.
+5. Start the worker in a third PowerShell window at the repository root.
 
    ```powershell
    npm run worker
    ```
 
-   Keep the worker and MongoDB running to process reminders. The worker resumes persisted work when it restarts. It creates in-app notifications even when the browser is closed. Users see them after opening ApplyTrack. This phase does not send device, email or SMS alerts.
+   Keep the worker and MongoDB running to process reminders, scan resume uploads and finish file cleanup. The worker resumes persisted work when it restarts. Notifications are in-app and appear when users open ApplyTrack.
+
+### Private PDF storage and scanning
+
+Use the official [ClamAV portable Windows ZIP](https://www.clamav.net/downloads). Extract it to a user-local folder. Create a signature database directory and a `freshclam.conf` outside the repository with these entries, replacing the example path.
+
+```text
+DatabaseDirectory C:\path\to\clamav\database
+DatabaseMirror database.clamav.net
+```
+
+Run `freshclam.exe --config-file=C:\path\to\freshclam.conf` to download or refresh the local signatures. Set `RESUME_CLAMSCAN_EXE` to the full path to `clamscan.exe` and `RESUME_CLAMAV_DB` to the full signature directory in `.env`. Restart the worker after editing `.env`. Refresh signatures regularly. The worker requires a successful local scan before making a PDF available, and stale, unavailable or failed scanning keeps the file inaccessible. ClamAV reads the PDF locally.
+
+On Windows the default private storage base is `%LOCALAPPDATA%\ApplyTrack\resumes`. Set `RESUME_STORAGE_DIR` to override the base for both API and worker. ApplyTrack appends the database name, so development and test files use distinct directories. Use a private persistent directory outside the repository, or the ignored `.local/resumes` for local development. Keep filesystem access restricted to the service account. Back up the MongoDB database and file directory together to preserve resume availability.
 
 ## Tests and checks
 
@@ -63,7 +76,9 @@ Open **Applications** from the workspace sidebar. Enter a company and job title 
 
 Search and filters are stored in the list URL. Use **Archived** to view or restore archived applications. Permanent deletion removes the record from the app immediately and queues cleanup of the record and its history.
 
-Schedule interviews and assessments from an application. **Upcoming** groups scheduled events and standalone reminders into Today, Upcoming and Overdue. Open the header bell for recent notifications, or use the full inbox to read, mark unread, mark all read, or delete. Notification preferences control the display time zone, in-app delivery and defaults for new event reminders. Follow-up reminders are available as reminders attached to an application.
+Schedule interviews and assessments from an application. **Upcoming** groups scheduled events, pending follow-up tasks, and standalone reminders into Today, Upcoming and Overdue. Open the header bell for recent notifications, or use the full inbox to read, mark unread, mark all read, or delete. Notification preferences control the display time zone, in-app delivery and defaults for new event reminders.
+
+Use **Resumes** to upload private PDFs, track scan state, rename, download or archive immutable versions. Select a ready version on an application and explicitly change or detach it when needed. The application detail page also holds plain-text notes, recruiter contacts, and follow-ups with a due time, optional reminder and outcome.
 
 ## API
 
@@ -98,6 +113,13 @@ All endpoints use the `/api/v1` prefix.
 | PATCH, DELETE | /notifications/:id/read, /notifications/:id | Change read state or delete a notification |
 | POST | /notifications/read-all | Mark notifications read through a supplied sequence |
 | GET, PATCH | /users/me/settings/notifications | Read or update notification preferences and display time zone |
+| GET, POST | /resumes | List owned versions or submit a multipart upload with `file`, `name`, and `versionLabel` |
+| GET, PATCH, DELETE | /resumes/:id | View metadata, rename, archive or restore, or queue eligible deletion |
+| GET | /resumes/:id/file | Download an authorized, verified PDF attachment |
+| GET, POST | /applications/:id/notes | List or create a note or follow-up |
+| GET, PATCH, DELETE | /notes/:id | View, edit, reschedule or delete a note |
+| POST | /notes/:id/complete, /notes/:id/cancel | Complete or cancel a follow-up |
+| GET | /follow-ups | List follow-ups by state and date, with an overdue filter |
 
 ## Technical decisions
 
@@ -113,5 +135,7 @@ All endpoints use the `/api/v1` prefix.
 - Interviews and assessments share one collection and have their own status. Event and reminder creates use `Idempotency-Key`. Scheduling and notification edits use `If-Match`. Event writes accept explicit instants with an offset or local date-time values with an IANA zone. Ambiguous local times require the earlier or later occurrence. ApplyTrack stores UTC instants and retains the selected zone. Overlap checks allow a one-hour window when an event has no end time.
 - Reminders default to 24 hours and 1 hour before events. A reschedule commits the new schedule, history, and replacement reminders together. Delivered notifications remain readable and show when they refer to a previous schedule. Archiving cancels pending reminders, and restoring keeps them cancelled. Moving into Offer, Rejected or Withdrawn cancels pending reminders unless the user chooses to keep them. Event status stays independent.
 - The reminder worker polls MongoDB every 15 seconds and uses renewable 60-second leases. It retries failed deliveries up to five attempts, expires event reminders after the event starts, and catches up custom or follow-up reminders for up to seven days. The inbox polls every 30 seconds while visible. Bulk read uses the owner-local `throughSequence` from the inbox response, so notifications delivered after that response stay unread.
-- The agenda shows the next 90 days by default together with overdue items. Follow-ups here are standalone reminders related to an application. The API accepts fixed reminder instants, while the schedule form offers custom offsets.
+- The agenda shows the next 90 days by default together with overdue items. The event API accepts fixed reminder instants, while the schedule form offers custom offsets. Phase 3 standalone follow-up reminders stay in place. New follow-ups are tasks in Notes, with a schedule version and their own reminder lifecycle. The worker checks the source version before delivery. Older standalone reminders keep their previous behavior and are not copied into tasks.
+- Resume uploads are bounded at 5 MiB, with up to 20 active versions per account. Uploads use private filesystem storage and MongoDB metadata. The worker retries interrupted work, quarantines files until scanning completes and checks file integrity before making a version ready. Download rechecks the stored content hash. A linked version can be archived, and permanent deletion requires detaching its live applications first.
+- Application create and edit accept an optional `resumeId` and a contact list of up to ten entries. A null `resumeId` on edit detaches the version. Application details keep the submitted version snapshot even after a rename or archive. Contacts are returned in the owned application detail and excluded from activity metadata. Note and follow-up creation use `Idempotency-Key`. Follow-up reminder offsets use minutes before the due time, and zero means at the due time.
 - The ZIPs are preserved locally as reference material. Git ignores them, the local database, credentials, build output, logs, and dependencies.

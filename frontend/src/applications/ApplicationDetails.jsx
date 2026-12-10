@@ -6,6 +6,9 @@ import { applicationsPath, detailPath, useApplicationQuery, useApplicationWrite 
 import { ApplicationError, ConfirmDialog, Control, dateOnly, instant, Options, Pagination, StatusLabel } from './components.jsx'
 import { ApplicationEvents } from '../scheduling/Events.jsx'
 import { eventStates, scheduleTime } from '../scheduling/api.js'
+import { ApplicationNotes } from '../records/Notes.jsx'
+import { Contacts } from '../records/Contacts.jsx'
+import { SubmittedResume } from '../records/Resumes.jsx'
 
 const eventLabels = {
   created: 'Application created', submitted: 'Submission recorded', details_updated: 'Application details updated',
@@ -16,6 +19,10 @@ const eventLabels = {
   event_updated: 'Activity details updated', event_schedule_updated: 'Schedule updated',
   interview_completed: 'Interview completed', assessment_completed: 'Assessment completed',
   event_cancelled: 'Activity cancelled', event_no_show: 'No-show recorded', outcome_recorded: 'Outcome recorded',
+  note_added: 'Note added', note_updated: 'Note updated', note_deleted: 'Note deleted', contacts_updated: 'Contacts updated',
+  follow_up_scheduled: 'Follow-up scheduled', follow_up_rescheduled: 'Follow-up rescheduled',
+  follow_up_completed: 'Follow-up completed', follow_up_cancelled: 'Follow-up cancelled', follow_up_updated: 'Follow-up updated',
+  resume_associated: 'Resume associated', resume_changed: 'Resume association changed', resume_detached: 'Resume detached',
 }
 const fieldLabels = {
   company: 'Company', title: 'Job title', status: 'Status', location: 'Location', employmentType: 'Employment type',
@@ -23,6 +30,7 @@ const fieldLabels = {
   description: 'Description (excerpt)', appliedOn: 'Application date', submitted: 'Submission recorded', archived: 'Archived',
   eventLabel: 'Activity', eventStatus: 'Activity status', schedule: 'Schedule', outcome: 'Outcome',
   reminderOffsets: 'Reminder offsets', reminderTimes: 'Fixed reminder times',
+  submittedResume: 'Resume version', followUpSchedule: 'Due time', followUpState: 'Follow-up state', noteKind: 'Note category',
 }
 
 function pay(salary) {
@@ -42,6 +50,10 @@ function eventValue(field, value) {
   if (field === 'appliedOn') return dateOnly(value)
   if (field === 'eventStatus') return eventStates[value]
   if (field === 'schedule') return [value.startsAt, value.endsAt].filter(Boolean).map(date => scheduleTime(date, value.timeZone)).join(' – ')
+  if (field === 'followUpSchedule') return scheduleTime(value.dueAt, value.timeZone) +
+    (value.reminderOffset == null ? ' · No reminder' : ' · Reminder ' + value.reminderOffset + ' min before')
+  if (field === 'submittedResume') return value.name + ' · ' + value.versionLabel
+  if (field === 'noteKind') return ({ general: 'General', interview_questions: 'Interview questions', email_reference: 'Email reference', follow_up: 'Follow-up' })[value]
   if (field === 'reminderOffsets') return value.length ? value.join(', ') + ' minutes' : 'None'
   if (field === 'reminderTimes') return value.length ? value.map(instant).join(', ') : 'None'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
@@ -57,17 +69,20 @@ function Timeline({ id }) {
     <ApplicationError error={query.error} retry={query.refetch} />
     {query.data?.data.length === 0 && <p className="muted">No activity recorded yet.</p>}
     {query.data && <ol className="timeline">
-      {query.data.data.map(event => <li key={event.id}>
+      {query.data.data.map(event => {
+        const changes = Object.entries(event.changes ?? {}).filter(([, change]) => change.before !== change.after)
+        return <li key={event.id}>
         <h3>{eventLabels[event.type] ?? event.type}</h3>
         <p className="muted">{event.effectiveOn ? dateOnly(event.effectiveOn) + ' · Recorded ' + instant(event.recordedAt) : instant(event.occurredAt)}</p>
-        {Object.entries(event.changes).filter(([, change]) => change.before !== change.after).length > 0 && <ul className="timeline-changes">
-          {Object.entries(event.changes).filter(([, change]) => change.before !== change.after).map(([field, change]) => <li key={field}>
+        {changes.length > 0 && <ul className="timeline-changes">
+          {changes.map(([field, change]) => <li key={field}>
             <strong>{fieldLabels[field] ?? field}</strong>
             <span>{eventValue(field, change.before)} <span aria-label="changed to">→</span> {eventValue(field, change.after)}</span>
           </li>)}
         </ul>}
         {event.reason && <p className="activity-reason">{event.reason}</p>}
-      </li>)}
+      </li>
+      })}
     </ol>}
     <Pagination meta={query.data?.meta} onPage={setPage} />
   </section>
@@ -189,6 +204,10 @@ function CurrentApplication({ job, refetch }) {
       </section>
     </div>
     <ApplicationEvents job={job} />
+    <SubmittedResume job={job} />
+    <Contacts job={job} />
+    <ApplicationNotes job={job} />
+    <ApplicationNotes job={job} followUp />
     <Timeline id={job.id} />
     {action && <ConfirmDialog
       title={action.kind === 'delete' ? 'Permanently delete application?' : job.archivedAt ? 'Restore application?' : 'Archive application?'}

@@ -33,10 +33,10 @@ export function useScheduleWrite(onSuccess) {
   const { client, user } = usePrivateAccess()
   return useMutation({
     gcTime: 0,
-    mutationFn: ({ path, method, data, version, key }) => write(method, path, data, {
+    mutationFn: ({ path, method, data, version, key, onUploadProgress }) => write(method, path, data, {
       ...(version && { 'If-Match': String(version) }),
       ...(key && { 'Idempotency-Key': key }),
-    }),
+    }, { onUploadProgress }),
     onSuccess: async (result, variables) => {
       if (client.getQueryData(authKey)?.user.id !== user.id) return
       if (variables.path === preferencesPath) await client.invalidateQueries({ queryKey: authKey })

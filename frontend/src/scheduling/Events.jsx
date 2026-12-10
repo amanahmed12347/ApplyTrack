@@ -57,7 +57,6 @@ export function ApplicationEvents({ job }) {
       <button className="button primary" disabled={!prefs.data} onClick={() => open('create', 'interview')}>Schedule interview</button>
       <button className="button secondary" disabled={!prefs.data} onClick={() => open('create', 'assessment')}>Schedule assessment</button>
       <button className="button secondary" onClick={() => open('reminder', 'custom')}>Add application reminder</button>
-      <button className="button secondary" onClick={() => open('reminder', 'follow_up')}>Add follow-up reminder</button>
     </div>}
     {!archived && <ApplicationError error={prefs.error} retry={prefs.refetch} />}
     <Notice message={notice} />

@@ -8,9 +8,9 @@ export async function read(path, signal) {
   return (await api.get(path, { signal })).data
 }
 
-export async function write(method, path, data, headers) {
+export async function write(method, path, data, headers, options) {
   const { data: { token } } = await read('/auth/csrf')
-  return (await api.request({ method, url: path, data, headers: { ...headers, 'X-CSRF-Token': token } })).data
+  return (await api.request({ ...options, method, url: path, data, headers: { ...headers, 'X-CSRF-Token': token } })).data
 }
 
 export const errorCode = error => error?.response?.data?.error?.code

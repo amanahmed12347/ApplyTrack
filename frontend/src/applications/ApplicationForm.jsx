@@ -4,8 +4,9 @@ import { employmentTypes, salaryPeriods, statuses, workModes } from '../../../sh
 import { errorCode } from '../api.js'
 import { applicationsPath, detailPath, useApplicationQuery, useApplicationWrite } from './api.js'
 import { ApplicationError, ConfirmDialog, Control, Options } from './components.jsx'
+import { ResumeSelector } from '../records/Resumes.jsx'
 
-const textFields = ['company', 'title', 'location', 'employmentType', 'workMode', 'source', 'postingUrl', 'description', 'appliedOn']
+const textFields = ['company', 'title', 'location', 'employmentType', 'workMode', 'source', 'postingUrl', 'description', 'appliedOn', 'resumeId']
 
 function formPayload(form, editing) {
   const values = new FormData(form)
@@ -192,6 +193,7 @@ export function ApplicationForm({ initialJob, reload }) {
           </Control>}
           <Control label="Actual application date" name="appliedOn" type="date" defaultValue={current('appliedOn')} error={error}
             hint="Leave blank if you don’t know the date." />
+          <ResumeSelector job={initial} error={error} />
         </div>
         {editing && <label className="checkbox-label">
           <input name="submitted" type="checkbox" defaultChecked={Boolean(initial.submittedAt)} />
@@ -214,4 +216,5 @@ export function ApplicationForm({ initialJob, reload }) {
 const fieldLabels = {
   company: 'Company', title: 'Job title', location: 'Location', employmentType: 'Employment type', workMode: 'Work mode',
   source: 'Source', postingUrl: 'Posting URL', description: 'Description', appliedOn: 'Application date', salary: 'Salary', submitted: 'Submission recorded',
+  resumeId: 'Resume version',
 }

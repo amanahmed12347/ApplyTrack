@@ -235,6 +235,17 @@ form { display: grid; gap: 1rem; margin-top: 1.4rem; }
 .bell-count { position: absolute; top: -5px; right: -5px; min-width: 20px; padding-inline: 4px; text-align: center; border: 2px solid white; border-radius: 15px; background: var(--blue); color: white; font-size: .72rem; font-weight: 700; }
 .bell-panel { position: absolute; z-index: 3; top: calc(100% + .5rem); right: 0; width: min(320px, calc(100vw - 2rem)); max-height: 65vh; overflow: auto; background: white; border: 1px solid var(--line); border-radius: 10px; padding: .9rem; box-shadow: 0 5px 20px #15203325; }
 .notification-preview li { border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .45rem; overflow-wrap: anywhere; }
+.record-section { margin-bottom: 1rem; }
+.record-section .agenda-list { margin-top: .45rem; }
+.record-section .view-toggle { flex-wrap: wrap; max-width: 100%; }
+.record-section .view-toggle button { white-space: nowrap; padding-inline: .65rem; }
+.record-list { margin-top: 1rem; }
+.record-list .agenda-row { padding: 1rem; }
+.record-list h2 { font-size: 1.12rem; overflow-wrap: anywhere; }
+.record-section > .action-row, .record-feedback { margin-top: .65rem; }
+.linked-resume { display: block; }
+.upload-progress { display: grid; gap: .35rem; color: var(--muted); }
+.upload-progress progress { width: 100%; accent-color: var(--blue); }
 .bell-panel > .button { margin-top: .65rem; }
 @media (max-width: 720px) {
   .workspace-header { position: relative; }

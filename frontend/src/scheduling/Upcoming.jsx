@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { detailPath } from '../applications/api.js'
 import { ApplicationError, Pagination } from '../applications/components.jsx'
 import { ScheduleEditor } from './Editor.jsx'
+import { followUpPath } from '../records/Notes.jsx'
 import { eventKinds, eventPath, eventStates, localInput, scheduleTime, useDisplayZone, useScheduleQuery } from './api.js'
 
 function Kind({ item }) {
@@ -14,7 +15,9 @@ const event = kind => ['interview', 'assessment'].includes(kind)
 function AgendaRow({ item, zone }) {
   return <li className="agenda-row">
     <div>
-      {event(item.kind) ? <Link className="text-link" to={eventPath(item.id)}>{item.label}</Link> : <strong>{item.label}</strong>}
+      {item.followUpTask || event(item.kind)
+        ? <Link className="text-link" to={item.followUpTask ? followUpPath(item.id) : eventPath(item.id)}>{item.label}</Link>
+        : <strong>{item.label}</strong>}
       {item.application && <p><Link className="text-link" to={detailPath(item.application.id)}>
         {item.application.company} · {item.application.title}
       </Link></p>}
@@ -38,7 +41,9 @@ function ReminderManagement({ edit }) {
           {row.application && <Link className="text-link" to={detailPath(row.application.id)}>{row.application.company}</Link>}</div>
         <div><Kind item={{ ...row, status: row.state }} />
           <div className="action-row">
-            {row.sourceId ? <Link className="text-link" to={eventPath(row.sourceId)}>Open activity</Link> : <>
+            {row.sourceId ? <Link className="text-link" to={row.sourceType === 'note' ? followUpPath(row.sourceId) : eventPath(row.sourceId)}>
+              {row.sourceType === 'note' ? 'Open follow-up' : 'Open activity'}
+            </Link> : <>
               {!row.application?.archived && <button className="button secondary" onClick={() => edit('editReminder', row)}>Edit reminder</button>}
               {['pending', 'processing', 'failed'].includes(row.state) && <button className="button secondary"
                 onClick={() => edit('cancelReminder', row)}>Cancel reminder</button>}
