@@ -37,13 +37,14 @@ export function authRouter(config, { bcryptCost = 12 } = {}) {
   const cookieOptions = { httpOnly: true, secure: config.production, sameSite: 'lax', path: '/' }
   const dummyHash = bcrypt.hash(newToken(), bcryptCost)
 
-  router.use((req, res, next) => {
+  function originGuard(req, res, next) {
     res.set('Cache-Control', 'no-store')
-    if (req.method !== 'GET' && req.get('Origin') !== config.origin) {
+    if (!['GET', 'HEAD'].includes(req.method) && req.get('Origin') !== config.origin) {
       return next(new HttpError(403, 'ORIGIN_DENIED', 'Request origin is not allowed.'))
     }
     next()
-  })
+  }
+  router.use(originGuard)
 
   function claims(req) {
     try {
@@ -223,5 +224,5 @@ export function authRouter(config, { bcryptCost = 12 } = {}) {
     respond(res, sessionResult(issued.user, issued.session))
   })
 
-  return router
+  return { router, originGuard, requireSession, requireCsrf }
 }

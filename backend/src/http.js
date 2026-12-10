@@ -1,7 +1,7 @@
 export class HttpError extends Error {
-  constructor(status, code, message, fields) {
+  constructor(status, code, message, fields, details) {
     super(message)
-    Object.assign(this, { status, code, fields })
+    Object.assign(this, { status, code, fields, details })
   }
 }
 
@@ -29,6 +29,6 @@ export function errorHandler(error, req, res, next) {
       publicError = new HttpError(500, 'INTERNAL_ERROR', 'Something went wrong. Try again.')
     }
   }
-  const { status, code, message, fields } = publicError
-  res.status(status).json({ error: { code, message, fields, requestId: res.locals.requestId } })
+  const { status, code, message, fields, details } = publicError
+  res.status(status).json({ error: { code, message, fields, details, requestId: res.locals.requestId } })
 }
