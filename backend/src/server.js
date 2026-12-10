@@ -1,0 +1,29 @@
+import mongoose from 'mongoose'
+import { createApp } from './app.js'
+import { readConfig } from './config.js'
+import { Session, User } from './auth/models.js'
+
+async function start() {
+  const config = readConfig()
+  await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 5000 })
+  await Promise.all([User.init(), Session.init()])
+  const server = createApp(config).listen(config.port, '127.0.0.1', () => {
+    console.log('ApplyTrack API listening on http://localhost:' + config.port)
+  })
+  server.on('error', async error => {
+    console.error('API listener failed:', error.code)
+    process.exitCode = 1
+    await mongoose.disconnect()
+  })
+  function shutdown() {
+    server.close(() => void mongoose.disconnect())
+  }
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
+}
+
+start().catch(async error => {
+  console.error('Startup failed:', error.name === 'Error' ? error.message : error.name)
+  process.exitCode = 1
+  await mongoose.disconnect()
+})
