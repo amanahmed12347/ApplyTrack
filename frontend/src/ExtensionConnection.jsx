@@ -5,14 +5,26 @@ import { Failure, Field, formValues } from './ui.jsx'
 
 export function ExtensionConnection({ onCreated, disabled }) {
   const [credential, setCredential] = useState(null)
+  const [visible, setVisible] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
   const issue = useMutation({
     mutationFn: async ({ values }) => (await write('POST', '/auth/extension-sessions', values)).data,
     onSuccess: async ({ token, expiresAt }, { form }) => {
       form.reset()
+      setVisible(false)
+      setCopyMessage('')
       setCredential({ token, expiresAt })
       await onCreated()
     },
   })
+  async function copyToken() {
+    try {
+      await navigator.clipboard.writeText(credential.token)
+      setCopyMessage('Pairing token copied.')
+    } catch {
+      setCopyMessage('Could not copy the token. Show the token and copy it manually.')
+    }
+  }
   return <section className="panel security-panel" aria-labelledby="extension-title">
     <h2 id="extension-title">Chrome extension</h2>
     <p className="muted">Review a job posting in Chrome and save it to ApplyTrack. The extension can save applications,
@@ -36,9 +48,13 @@ export function ExtensionConnection({ onCreated, disabled }) {
     </form>
     {credential && <div className="field">
       <label htmlFor="extension-token">Pairing token</label>
-      <input id="extension-token" type="password" readOnly value={credential.token} onFocus={event => event.currentTarget.select()} />
+      <input id="extension-token" type={visible ? 'text' : 'password'} readOnly value={credential.token}
+        autoComplete="off" spellCheck={false} onFocus={event => event.currentTarget.select()} />
       <small>Copy this token into the extension. Expires {new Date(credential.expiresAt).toLocaleString()}.</small>
-      <button className="button secondary" onClick={() => setCredential(null)}>Hide pairing token</button>
+      <button type="button" className="button secondary" onClick={copyToken}>Copy token</button>
+      <button type="button" className="button secondary" aria-controls="extension-token"
+        onClick={() => setVisible(current => !current)}>{visible ? 'Hide token' : 'Show token'}</button>
+      <span role="status" className="muted">{copyMessage}</span>
     </div>}
   </section>
 }

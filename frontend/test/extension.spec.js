@@ -98,7 +98,7 @@ async function popupSession(cdp, worker) {
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId })
   let sequence = 0
   return {
-    async evaluate(expression) {
+    async request(method, params) {
       const id = ++sequence
       let listener
       const outcome = new Promise(resolve => {
@@ -111,7 +111,7 @@ async function popupSession(cdp, worker) {
       })
       try {
         await cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({
-          id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true },
+          id, method, params,
         }) })
         const result = await outcome
         if (result?.exceptionDetails) throw new Error('Popup evaluation failed')
@@ -119,6 +119,16 @@ async function popupSession(cdp, worker) {
       } finally {
         cdp.off('Target.receivedMessageFromTarget', listener)
       }
+    },
+    evaluate(expression) {
+      return this.request('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    },
+    async pasteToken() {
+      await this.evaluate('document.querySelector("[name=token]").focus(); document.activeElement.select()')
+      await this.request('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown', key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'],
+      })
+      await this.request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86 })
     },
     async close() {
       await cdp.send('Target.closeTarget', { targetId: target.targetId })
@@ -159,8 +169,19 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     await web.goto(baseURL + '/workspace/security')
     await web.getByLabel('Confirm password for extension').fill(password)
     await web.getByRole('button', { name: 'Authorize Chrome extension' }).click()
-    const token = await web.getByLabel('Pairing token').inputValue()
-    await web.getByRole('button', { name: 'Hide pairing token' }).click()
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+    const tokenField = web.locator('#extension-token')
+    await expect(tokenField).toHaveAttribute('type', 'password')
+    await web.evaluate(() => navigator.clipboard.writeText('Previous clipboard contents'))
+    await tokenField.focus()
+    await web.keyboard.press('Control+a')
+    await web.keyboard.press('Control+c')
+    // Chromium suppresses native copy from a password field.
+    expect(await web.evaluate(async () => (await navigator.clipboard.readText()) === 'Previous clipboard contents')).toBe(true)
+    await web.getByRole('button', { name: 'Show token', exact: true }).click()
+    await expect(tokenField).toHaveAttribute('type', 'text')
+    await web.getByRole('button', { name: 'Hide token', exact: true }).click()
+    await expect(tokenField).toHaveAttribute('type', 'password')
 
     const url = baseURL + '/fixture-job/?posting=' + randomUUID()
     const tab = await context.newPage()
@@ -172,8 +193,18 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     const cdp = await context.newCDPSession(tab)
     let popup = await popupSession(cdp, worker)
     await expect.poll(() => popup.evaluate('document.querySelector("#pair").hidden')).toBe(false)
-    await popup.evaluate('document.querySelector("[name=token]").value = ' + JSON.stringify(token) +
-      '; document.querySelector("#pair-form").requestSubmit(); true')
+    await popup.pasteToken()
+    await popup.evaluate('document.querySelector("#pair-form button").click()')
+    await expect.poll(() => popup.evaluate('document.body.textContent.includes("This clipboard text is not an ApplyTrack pairing token.")')).toBe(true)
+    await popup.close()
+    await web.bringToFront()
+    await web.getByRole('button', { name: 'Copy token', exact: true }).click()
+    await expect(web.getByText('Pairing token copied.')).toBeVisible()
+    await tab.bringToFront()
+    popup = await popupSession(cdp, worker)
+    await popup.pasteToken()
+    await popup.evaluate('document.querySelector("#pair-form button").click()')
+    await expect.poll(() => popup.evaluate('document.querySelector("#connection").textContent')).toContain('Connected')
     await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('Example Careers')
     await popup.evaluate(`(() => {
       const title = document.querySelector("#job [name=title]")

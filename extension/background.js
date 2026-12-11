@@ -105,7 +105,10 @@ const commands = {
     return { expiresAt: connection.expiresAt, draft, saved, warning }
   },
   async pair({ token }) {
-    if (typeof token !== 'string' || token.length > 2048 || !/^[\w.-]+$/.test(token)) throw new Error('Paste the pairing token from Account security.')
+    if (typeof token !== 'string' || !token) throw new Error('Paste the pairing token from Account security.')
+    if (token.length > 2048 || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}$/.test(token)) {
+      throw new Error('This clipboard text is not an ApplyTrack pairing token. Use Copy token in Account security and paste again.')
+    }
     const info = await request('/ping', token)
     const previous = await state()
     if ((previous.connection?.accountId ?? previous.draft?.accountId) !== info.accountId) {

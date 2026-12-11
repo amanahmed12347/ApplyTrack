@@ -183,12 +183,19 @@ job.addEventListener('submit', event => {
 })
 byId('pair-form').addEventListener('submit', event => {
   event.preventDefault()
-  const token = new FormData(event.currentTarget).get('token').trim()
-  event.currentTarget.reset()
+  const form = event.currentTarget
+  const token = form.elements.namedItem('token').value.trim()
+  const button = form.querySelector('button')
   run(async () => {
-    await send('pair', { token })
+    button.textContent = 'Connecting…'
     notice('')
-    await initialize()
+    try {
+      await send('pair', { token })
+      form.reset()
+      await initialize()
+    } finally {
+      button.textContent = 'Connect'
+    }
   })
 })
 byId('disconnect').addEventListener('click', () => run(async () => {
