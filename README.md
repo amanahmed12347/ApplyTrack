@@ -33,7 +33,7 @@ React, JavaScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query o
    npm run dev
    ```
 
-   Open [http://localhost:5173](http://localhost:5173). The frontend proxies API requests to port 4100. The database creates the development and testing databases when their collections are initialized. Use the supplied unauthenticated MongoDB command for local development only.
+   Open [http://localhost:5175](http://localhost:5175). The frontend proxies API requests to port 4100. The database creates the development and testing databases when their collections are initialized. Use the supplied unauthenticated MongoDB command for local development only.
 
 5. Start the worker in a third PowerShell window at the repository root.
 
@@ -153,3 +153,20 @@ All endpoints use the `/api/v1` prefix.
 - Resume uploads are bounded at 5 MiB, with up to 20 active versions per account. Uploads use private filesystem storage and MongoDB metadata. The worker retries interrupted work, quarantines files until scanning completes and checks file integrity before making a version ready. Download rechecks the stored content hash. A linked version can be archived, and permanent deletion requires detaching its live applications first.
 - Application create and edit accept an optional `resumeId` and a contact list of up to ten entries. A null `resumeId` on edit detaches the version. Application details keep the submitted version snapshot even after a rename or archive. Contacts are returned in the owned application detail and excluded from activity metadata. Note and follow-up creation use `Idempotency-Key`. Follow-up reminder offsets use minutes before the due time, and zero means at the due time.
 - The ZIPs are preserved locally as reference material. Git ignores them, the local database, credentials, build output, logs, and dependencies.
+
+## Chrome extension
+
+The unpacked Manifest V3 extension lives in [extension](extension). It reads the active posting when you open the popup or click **Re-extract**, shows an editable draft, checks for duplicates and saves the application through the existing API after you confirm. Adapters cover common LinkedIn Jobs, Indeed and Naukri layouts. The generic extractor uses JobPosting structured data and may fall back to visible page fields. Manual entry is available for incomplete or restricted pages.
+
+1. Start ApplyTrack using the local setup above. Open [ApplyTrack](http://localhost:5175) and sign in.
+2. In Chrome, enter `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the repo’s `extension` directory. There is no build step.
+3. Open **Account security**, confirm your password under **Chrome extension**, and choose **Authorize Chrome extension**. Copy the pairing token into the extension and choose **Connect**.
+4. Open an individual job posting and click **ApplyTrack** in the toolbar. Check the company, title, and any optional details. The initial status is **Saved** and the application date is blank. Choose **Save application**, then **Open application** to check the record. A confirmed match links to the existing record. Use the web app to restore an archived record or enter a deliberate repost.
+
+The extension requests `activeTab` and `scripting` for user-triggered extraction. It uses `storage` for the reviewed draft and pairing credential, and a localhost host permission for the development API. The service worker sends API requests only to the fixed API origin in [origins.js](extension/origins.js) and rejects redirects. A production distribution needs fixed HTTPS origins and a matching production host permission. The content extractor reads page data in the isolated world, with no credential access.
+
+Pairing uses a 24-hour JWT with its own audience and server-side session. It grants application creation, application summary access and duplicate checks. You can revoke access from **Active sessions** or disconnect in the popup. The credential, draft and pending save key last for the Chrome session, including popup closures and service-worker restarts. Restarting Chrome clears them. If a save outcome was uncertain when Chrome closed, check the dashboard before entering the job again. Layout changes, sign-in walls and restricted tabs can limit extraction.
+
+The web endpoint `POST /api/v1/auth/extension-sessions` issues the credential after password confirmation. Under `/api/v1/extension`, the bearer routes are `GET /ping`, `DELETE /session`, `POST /applications/duplicate-check`, `POST /applications`, and `GET /applications/:id`. Sessions carry a kind and scopes. The existing Applications collection stores the trusted creation origin and optional external posting ID.
+
+Run `npm test` for API coverage. Build with `npm run build`, install Playwright Chromium with `npx playwright install chromium` if missing, then run `npm run test:browser -- --project=desktop extension.spec.js` for extraction fixtures and the unpacked extension test against the dedicated test database.

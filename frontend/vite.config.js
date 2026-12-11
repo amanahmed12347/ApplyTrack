@@ -20,11 +20,11 @@ export default defineConfig(({ command }) => {
   const envFile = readFileSync(new URL('../.env', import.meta.url), 'utf8')
   const settings = parseEnv(envFile)
   const port = process.env.PORT ?? settings.PORT ?? '4100'
-  const origin = process.env.WEB_ORIGIN ?? settings.WEB_ORIGIN ?? 'http://localhost:5173'
+  const origin = process.env.WEB_ORIGIN ?? settings.WEB_ORIGIN ?? 'http://localhost:5175'
   return {
     ...config,
     server: {
-      host: 'localhost', port: Number(new URL(origin).port) || 5173, strictPort: true,
+      host: 'localhost', port: Number(new URL(origin).port) || 5175, strictPort: true,
       proxy: { '/api': 'http://127.0.0.1:' + port },
     },
   }

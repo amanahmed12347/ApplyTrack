@@ -1,0 +1,15 @@
+export const linkedin = {
+  source: 'LinkedIn',
+  host: /(^|\.)linkedin\.com$/i,
+  panel: '.jobs-search__job-details--container, .jobs-search__job-details, .job-details-jobs-unified-top-card, .top-card-layout',
+  title: '.job-details-jobs-unified-top-card__job-title, .top-card-layout__title',
+  company: '.job-details-jobs-unified-top-card__company-name, .topcard__org-name-link',
+  location: '.job-details-jobs-unified-top-card__primary-description-container .tvm__text, .topcard__flavor--bullet',
+  description: '#job-details, .show-more-less-html__markup',
+  titleLink: '.job-details-jobs-unified-top-card__job-title a[href]',
+  selected: 'currentJobId',
+  selectedPath: '^/jobs/(?:search|collections)(?:/|$)',
+  idPattern: '^\\d+$',
+  pathId: /\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/,
+  detailPath: '/jobs/view/',
+}

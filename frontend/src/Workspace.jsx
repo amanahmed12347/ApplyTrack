@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, NavLink, Outlet, useLocation, useOutletContext } from 'react-router'
 import { errorCode, read, setSession, useSession, write } from './api.js'
 import { Brand, Failure, Field, formValues, passwordHint } from './ui.jsx'
+import { ExtensionConnection } from './ExtensionConnection.jsx'
 import { NotificationBell } from './scheduling/Notifications.jsx'
 
 export function Workspace() {
@@ -106,6 +107,8 @@ export function Security() {
         <button className="button primary" disabled={change.isPending || revoke.isPending}>{change.isPending ? 'Saving…' : 'Update password'}</button>
       </form>
     </section>
+    <ExtensionConnection disabled={change.isPending || revoke.isPending}
+      onCreated={() => client.invalidateQueries({ queryKey: ['sessions', user.id] })} />
     <section className="panel security-panel" aria-labelledby="sessions-title">
       <h2 id="sessions-title">Active sessions</h2>
       <p className="muted">Sign out any session you no longer use.</p>
@@ -116,7 +119,7 @@ export function Security() {
       {sessions.data && <ul className="session-list">
         {sessions.data.data.map(item => <li key={item.id} className="session">
           <div className="session-info">
-            <strong>{browserLabel(item.userAgent)}</strong>{item.current && <span className="current-tag">This session</span>}
+            <strong>{item.kind === 'extension' ? 'ApplyTrack Chrome extension' : browserLabel(item.userAgent)}</strong>{item.current && <span className="current-tag">This session</span>}
             <small>Signed in {dateLabel(item.createdAt)} · Expires {dateLabel(item.expiresAt)}</small>
           </div>
           <button className="button secondary" disabled={revoke.isPending || change.isPending}

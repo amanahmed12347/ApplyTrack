@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ApplyTrack</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>ApplyTrack</div>
+    <span id="connection" class="muted">Checking connection…</span>
+  </header>
+  <main>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section id="pair" hidden>
+      <h1>Connect to ApplyTrack</h1>
+      <p>Sign in, open Account security, and create a Chrome extension token. Paste it here to connect.</p>
+      <button id="security" type="button">Open Account security</button>
+      <form id="pair-form" autocomplete="off">
+        <label>Pairing token <input name="token" type="password" required maxlength="2048" spellcheck="false"></label>
+        <button class="primary">Connect</button>
+      </form>
+    </section>
+    <section id="review" hidden>
+      <div class="row heading"><h1>Review job</h1><button id="extract" type="button">Re-extract</button></div>
+      <p id="extraction" class="muted"></p>
+      <form id="job">
+        <div class="columns">
+          <label>Company <input name="company" required maxlength="200"></label>
+          <label>Job title <input name="title" required maxlength="200"></label>
+        </div>
+        <label>Location <input name="location" maxlength="300"></label>
+        <div class="columns">
+          <label>Employment type <select name="employmentType"></select></label>
+          <label>Work mode <select name="workMode"></select></label>
+          <label>Status <select name="status"></select></label>
+          <label>Application date <input name="appliedOn" type="date"></label>
+        </div>
+        <details>
+          <summary>Posting and salary details</summary>
+          <label>Posting URL <input name="postingUrl" maxlength="2048" type="url"></label>
+          <div class="columns">
+            <label>Source <input name="source" maxlength="100"></label>
+            <label>External posting ID <input name="externalPostingId" maxlength="200"></label>
+          </div>
+          <p id="salary-text" class="muted" hidden></p>
+          <div class="columns">
+            <label>Minimum pay <input name="min" type="number" min="0" step="any"></label>
+            <label>Maximum pay <input name="max" type="number" min="0" step="any"></label>
+            <label>Currency <input name="currency" maxlength="3" placeholder="USD"></label>
+            <label>Pay period <select name="period"></select></label>
+          </div>
+          <label>Job description <textarea name="description" rows="5" maxlength="50000"></textarea></label>
+        </details>
+        <div id="matches" aria-live="polite" hidden></div>
+        <button id="save" class="primary">Save application</button>
+      </form>
+    </section>
+    <section id="complete" hidden>
+      <h1>Application saved</h1>
+      <p id="saved-name"></p>
+      <div class="row"><button id="open-saved" class="primary">Open application</button><button id="new-job">Review current page</button></div>
+    </section>
+  </main>
+  <footer class="row"><button id="dashboard" type="button">Open ApplyTrack</button><button id="disconnect" type="button" hidden>Disconnect</button></footer>
+</body>
+</html>

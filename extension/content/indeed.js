@@ -1,0 +1,16 @@
+export const indeed = {
+  source: 'Indeed',
+  host: /(^|\.)indeed\.(?:com|co\.uk|co\.in|ca|de|fr|com\.au)$/i,
+  panel: '#jobsearch-ViewJobPaneWrapper, .jobsearch-ViewJobLayout, .jobsearch-JobInfoHeader-title-container',
+  title: '[data-testid="jobsearch-JobInfoHeader-title"], .jobsearch-JobInfoHeader-title',
+  company: '[data-testid="inlineHeader-companyName"], [data-company-name="true"]',
+  location: '[data-testid="inlineHeader-companyLocation"], [data-testid="job-location"]',
+  description: '#jobDescriptionText',
+  employmentType: '[data-testid="jobsearch-JobInfoHeader-jobType"], [data-testid="job-type"]',
+  workMode: '[data-testid="jobsearch-JobInfoHeader-workSetting"]',
+  salary: '#salaryInfoAndJobType',
+  selected: 'vjk',
+  idPattern: '^[a-f0-9]{16}$',
+  detailParam: 'jk',
+  detailPath: '/viewjob',
+}
