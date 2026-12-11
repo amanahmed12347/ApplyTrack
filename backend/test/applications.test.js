@@ -219,6 +219,8 @@ test('idempotency and concurrent duplicate protection are owner scoped', async (
   assert.equal((await create(alice, { ...input, postingUrl: 'https://linkedin.com/jobs/search/?currentJobId=123' })).status, 201)
   const linkedin = await create(alice, { ...input, postingUrl: 'https://www.linkedin.com/jobs/view/engineer-123/' })
   assert.equal(linkedin.error.code, 'DUPLICATE_APPLICATION')
+  const searchResult = await create(alice, { ...input, postingUrl: 'https://www.linkedin.com/jobs/search-results/?currentJobId=123' })
+  assert.equal(searchResult.error.code, 'DUPLICATE_APPLICATION')
   const concurrent = await Promise.all([create(alice, { ...input, postingUrl: 'https://example.test/jobs/77' }),
     create(alice, { ...input, postingUrl: 'https://example.test/jobs/77?utm_medium=share' })])
   assert.deepEqual(concurrent.map(result => result.status).sort(), [201, 409])

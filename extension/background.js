@@ -63,7 +63,7 @@ async function current(context) {
 async function detect() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   const context = { tabId: tab?.id ?? null, url: tab?.url ?? '' }
-  const manual = { context, fields: {}, warnings: ['Job details could not be read. You can enter them manually.'] }
+  const manual = { context, fields: {}, warnings: ['Extraction failed. Try Re-extract or enter the details manually.'] }
   if (!tab?.id || !/^https?:\/\//i.test(context.url)) return manual
   const { hostname } = new URL(context.url)
   const adapter = [linkedin, indeed, naukri].find(item => item.host.test(hostname))
@@ -71,7 +71,7 @@ async function detect() {
   let result
   try {
     const responses = await chrome.scripting.executeScript({
-      target: { tabId: tab.id }, func: extract, args: [config, context.url],
+      target: { tabId: tab.id }, func: extract, args: [config, context.url, adapter === linkedin ? 2500 : 1400],
     })
     result = responses[0]?.result
   } catch {
@@ -81,8 +81,19 @@ async function detect() {
   return { ...result, context }
 }
 
+async function currentPosting(draft) {
+  if (!await current(draft.context)) return false
+  if (!draft.selectionId || !draft.context.url) return true
+  const url = new URL(draft.context.url)
+  if (!linkedin.host.test(url.hostname) || linkedin.pathId.test(url.pathname) || url.searchParams.has(linkedin.selected)) return true
+  const fresh = await detect()
+  return fresh.fields.externalPostingId === draft.selectionId
+}
+
 async function requireCurrent(draft) {
-  if (!await current(draft.context)) throw new Error('The page changed. Re-extract before saving the current posting.')
+  if (!await currentPosting(draft)) {
+    throw new Error('The page or selected job changed. Re-extract before saving the current posting.')
+  }
 }
 
 const commands = {
@@ -99,7 +110,14 @@ const commands = {
       }
       warning = error.message
     }
-    if (draft && !draft.pending && !await current(draft.context)) {
+    if (draft?.fields.source === linkedin.source && draft.edited === false && !draft.pending) {
+      return { expiresAt: connection.expiresAt, warning, refresh: true }
+    }
+    if (saved?.context && !await currentPosting(saved)) {
+      return { expiresAt: connection.expiresAt, warning, refresh: true }
+    }
+    const stale = draft && !draft.pending && !await currentPosting(draft)
+    if (stale) {
       warning = 'The active page changed. Re-extract to review the current posting.'
     }
     return { expiresAt: connection.expiresAt, draft, saved, warning }
@@ -137,7 +155,8 @@ const commands = {
     const { connection, draft } = await state()
     if (draft?.pending) throw new Error('Retry the pending save before extracting another posting.')
     const detected = await detect()
-    const nextDraft = { ...detected, accountId: connection?.accountId, fields: { status: 'saved', ...detected.fields } }
+    const nextDraft = { ...detected, edited: false, selectionId: detected.fields.externalPostingId,
+      accountId: connection?.accountId, fields: { status: 'saved', ...detected.fields } }
     await storage.set({ draft: nextDraft })
     await storage.remove('saved')
     return nextDraft
@@ -145,7 +164,7 @@ const commands = {
   async draft({ fields }) {
     const { draft } = await state()
     if (!draft || draft.pending) return null
-    await storage.set({ draft: { ...draft, fields, matches: null } })
+    await storage.set({ draft: { ...draft, fields, edited: true, matches: null } })
     return null
   },
   async save({ fields, separate }) {
@@ -170,7 +189,9 @@ const commands = {
     }
     try {
       const saved = await request('/applications', token, { method: 'POST', key: pending.key, data: pending.fields })
-      await storage.set({ saved, draft: null })
+      const review = draft.fields.source === linkedin.source
+        ? { ...saved, context: draft.context, selectionId: draft.selectionId } : saved
+      await storage.set({ saved: review, draft: null })
       return { saved }
     } catch (error) {
       if (error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status)) {

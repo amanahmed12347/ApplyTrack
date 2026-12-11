@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, cp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium, test, expect } from '@playwright/test'
@@ -81,6 +81,73 @@ test('extracts sanitized job fixtures and selects the requested posting', async 
   expect(unsupported.warnings.join(' ')).toContain('Multiple postings')
 })
 
+test('LinkedIn search-results waits for the selected panel and keeps fields from one job', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Same parser in both projects')
+  const url = 'https://www.linkedin.com/jobs/search-results/?currentJobId=4491852153'
+  const pane = (id, title, company, location, mode) => `
+    <section data-view-name="job-details" data-job-id="${id}">
+      <h1><a href="/jobs/view/${id}/">${title}</a></h1>
+      <a href="/company/example/">${company}</a>
+      <span data-testid="job-location">${location}</span>
+      <div class="job-details-preferences"><button>${mode}</button><button>Internship</button></div>
+      <div id="job-details">${company} internship description</div>
+    </section>`
+  const brim = pane('4491852153', 'Engineering Intern', 'Brim Financial', 'Canada', 'Remote')
+  const other = pane('222', 'Software Engineer Intern', 'Drinks Food Life', 'Brooklyn, NY', 'On-site')
+  const cards = `<ul><li data-occludable-job-id="222">
+    <a href="/jobs/view/222/">Software Engineer Intern</a>
+    <span class="artdeco-entity-lockup__subtitle">Drinks Food Life</span>
+    <span class="artdeco-entity-lockup__caption">Brooklyn, NY</span>
+  </li></ul>`
+  await page.route(url, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: cards + '<main>' + other + '</main>' }))
+  await page.goto(url)
+  const config = { src: extract.toString(), adapter: { ...linkedin, pathId: linkedin.pathId.source } }
+  const before = await page.evaluate(({ src, adapter }) => (0, eval)('(' + src + ')')(adapter, location.href, 0), config)
+  expect(before.fields).toMatchObject({ company: '', title: '', description: '' })
+  const after = await page.evaluate(({ src, adapter, html }) => {
+    setTimeout(() => { document.querySelector('main').innerHTML = html }, 180)
+    return (0, eval)('(' + src + ')')(adapter, location.href)
+  }, { ...config, html: brim })
+  expect(after.fields).toMatchObject({
+    company: 'Brim Financial', title: 'Engineering Intern', location: 'Canada', workMode: 'remote',
+    employmentType: 'internship', description: 'Brim Financial internship description', externalPostingId: '4491852153',
+    postingUrl: 'https://www.linkedin.com/jobs/view/4491852153/',
+  })
+  const cardOnly = await page.evaluate(({ src, adapter }) => {
+    history.replaceState(null, '', '/jobs/search-results/')
+    document.querySelector('li').setAttribute('aria-selected', 'true')
+    return (0, eval)('(' + src + ')')(adapter, location.href, 0)
+  }, config)
+  expect(cardOnly.fields).toMatchObject({ company: 'Drinks Food Life', location: 'Brooklyn, NY', externalPostingId: '222', description: '' })
+  const switched = await page.evaluate(({ src, adapter, html }) => {
+    document.querySelector('main').innerHTML = html
+    return (0, eval)('(' + src + ')')(adapter, location.href, 0)
+  }, { ...config, html: other })
+  expect(switched.fields).toMatchObject({ company: 'Drinks Food Life', location: 'Brooklyn, NY',
+    workMode: 'on_site', description: 'Drinks Food Life internship description', externalPostingId: '222' })
+})
+
+test('extracts a public LinkedIn detail page when the employer is a plain text span', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Same parser in both projects')
+  const url = 'https://ca.linkedin.com/jobs/view/engineering-intern-at-example-4491852153'
+  await page.route(url, route => route.fulfill({ contentType: 'text/html', body: `
+    <section class="top-card-layout">
+      <h1 class="top-card-layout__title">Engineering Intern</h1>
+      <span class="topcard__flavor">Example Company</span>
+      <span class="topcard__flavor topcard__flavor--bullet">Canada</span>
+    </section>
+    <div class="show-more-less-html__markup"><p>About the role</p><p>Remote (Canada ET) | Internship</p></div>
+    <ul><li class="description__job-criteria-item"><h3>Employment type</h3>
+      <span class="description__job-criteria-text">Internship</span></li></ul>`,
+  }))
+  await page.goto(url)
+  const result = await page.evaluate(({ src, adapter }) => (0, eval)('(' + src + ')')(adapter, location.href, 0),
+    { src: extract.toString(), adapter: { ...linkedin, pathId: linkedin.pathId.source } })
+  expect(result.fields).toMatchObject({ title: 'Engineering Intern', company: 'Example Company', location: 'Canada',
+    workMode: 'remote', employmentType: 'internship', externalPostingId: '4491852153' })
+  expect(result.fields.description).toContain('About the role')
+})
+
 async function popupSession(cdp, worker) {
   await expect.poll(async () => {
     try {
@@ -146,6 +213,11 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
   let context
   try {
     await cp(resolve('extension'), unpacked, { recursive: true })
+    // The synthetic LinkedIn tab is activated by automation, not a toolbar click.
+    const manifestPath = join(unpacked, 'manifest.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    manifest.host_permissions.push('https://www.linkedin.com/*')
+    await writeFile(manifestPath, JSON.stringify(manifest))
     await writeFile(join(unpacked, 'origins.js'),
       'export const apiOrigin = ' + JSON.stringify(baseURL) + '\nexport const webOrigin = apiOrigin\n')
     const launch = () => chromium.launchPersistentContext(join(folder, 'profile'), {
@@ -183,10 +255,16 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     await web.getByRole('button', { name: 'Hide token', exact: true }).click()
     await expect(tokenField).toHaveAttribute('type', 'password')
 
-    const url = baseURL + '/fixture-job/?posting=' + randomUUID()
+    const url = 'https://www.linkedin.com/jobs/search-results/?currentJobId=4491852153'
+    const pane = (id, title, company) => `<section data-view-name="job-details" data-job-id="${id}">
+      <h1><a href="/jobs/view/${id}/">${title}</a></h1>
+      <a href="/company/example/">${company}</a><span data-testid="job-location">Canada</span>
+      <div id="job-details">Work with the engineering team.</div>
+    </section>`
+    const first = pane('4491852153', 'Platform Engineer', 'Example Careers')
     const tab = await context.newPage()
     await tab.route(url, route => route.fulfill({
-      contentType: 'text/html; charset=utf-8', body: '<main><h1>Platform Engineer</h1></main>' + structured(posting(url)),
+      contentType: 'text/html; charset=utf-8', body: '<main>' + first + '</main>',
     }))
     await tab.goto(url)
     await tab.bringToFront()
@@ -205,6 +283,19 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     await popup.pasteToken()
     await popup.evaluate('document.querySelector("#pair-form button").click()')
     await expect.poll(() => popup.evaluate('document.querySelector("#connection").textContent')).toContain('Connected')
+    await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('Example Careers')
+    await popup.close()
+    await tab.evaluate(html => {
+      history.replaceState(null, '', '/jobs/search-results/?currentJobId=222')
+      document.querySelector('main').innerHTML = html
+    }, pane('222', 'Software Engineer Intern', 'Second Employer'))
+    popup = await popupSession(cdp, worker)
+    await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('Second Employer')
+    await tab.evaluate(html => {
+      history.replaceState(null, '', '/jobs/search-results/?currentJobId=4491852153')
+      document.querySelector('main').innerHTML = html
+    }, first)
+    await popup.evaluate('document.querySelector("#extract").click(); true')
     await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('Example Careers')
     await popup.evaluate(`(() => {
       const title = document.querySelector("#job [name=title]")
@@ -268,8 +359,8 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     await popup.evaluate('document.querySelector("#job").requestSubmit(); true')
     await expect.poll(() => popup.evaluate('document.querySelector("#notice").textContent')).toContain('Re-extract before saving')
     await popup.evaluate('document.querySelector("#extract").click(); true')
+    await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('')
     await expect.poll(() => popup.evaluate('document.querySelector("#extraction").textContent')).toContain('enter them below')
-    expect(await popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('')
     await popup.close()
 
     await web.goto(baseURL + '/workspace/security')

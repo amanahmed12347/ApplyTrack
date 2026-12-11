@@ -12,7 +12,7 @@ export function identityKeys(postingUrl) {
   const keys = []
   if (linkedin) {
     const direct = url.pathname.match(/^\/jobs\/view\/(?:[^/]*-)?(\d+)\/?$/i)?.[1]
-    const selected = /^\/jobs\/(?:search|collections)(?:\/|$)/i.test(url.pathname)
+    const selected = /^\/jobs\/(?!view(?:\/|$))/i.test(url.pathname)
       ? url.searchParams.get('currentJobId') : null
     const id = direct ?? selected
     if (/^\d+$/.test(id ?? '')) keys.push('linkedin:' + id)

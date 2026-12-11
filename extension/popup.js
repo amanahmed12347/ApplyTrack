@@ -131,7 +131,7 @@ function updateControls() {
 }
 
 async function detect() {
-  notice('Reading the current page…')
+  notice('Extracting job information…')
   showReview(await send('detect'))
   notice('')
 }
@@ -140,6 +140,7 @@ async function initialize() {
   const info = await send('status')
   showConnection(info.expiresAt)
   if (!info.expiresAt) view('pair')
+  else if (info.refresh) await detect()
   else if (info.saved) showSaved(info.saved)
   else if (info.draft) showReview(info.draft)
   else await detect()
