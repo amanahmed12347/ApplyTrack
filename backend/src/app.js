@@ -41,7 +41,7 @@ export function createApp(config, options) {
   })
   const auth = authRouter(config, options)
   app.use('/api/v1/auth', auth.router)
-  app.use('/api/v1/extension', extensionRouter(config))
+  app.use('/api/v1/extension', extensionRouter(config, options?.extractionProvider))
   app.use('/api/v1', schedulingRouter(auth))
   app.use('/api/v1', notesRouter(auth))
   app.use('/api/v1/resumes', resumeRouter(auth, options?.resumeStorage ?? runtimeStorage(mongoose.connection.name)))

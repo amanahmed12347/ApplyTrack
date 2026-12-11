@@ -6,6 +6,7 @@ import bcrypt from 'bcrypt'
 import mongoose from 'mongoose'
 import { createApp } from '../src/app.js'
 import { Session, User } from '../src/auth/models.js'
+import { jobShape } from '../src/extraction/provider.js'
 
 const origin = 'https://applytrack.test'
 const secret = randomBytes(48).toString('base64url')
@@ -15,10 +16,10 @@ const nextPassword = 'example password 2'
 let server
 let base
 
-function browser() {
+function browser(root = base) {
   const cookies = new Map()
   const send = async (path, method = 'GET', data, headers = {}) => {
-    const response = await fetch(base + '/api/v1' + path, {
+    const response = await fetch(root + '/api/v1' + path, {
       method,
       headers: { Origin: origin, Cookie: [...cookies].map(([name, value]) => name + '=' + value).join('; '),
         ...(data === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
@@ -225,6 +226,16 @@ test('extension authorization enforces reauthentication, audience, scopes, expir
   const { token } = issued.body.data
   const bearer = Authorization => browser().send('/extension/ping', 'GET', undefined, { Authorization: 'Bearer ' + Authorization })
   assert.equal((await bearer(token)).status, 200)
+  const searchRoute = '/extension/extract-job'
+  const jobSearch = { jobUrl: 'https://www.linkedin.com/jobs/view/123/', consent: true }
+  const search = (credential, data = jobSearch) => browser().send(searchRoute, 'POST', data,
+    credential ? { Authorization: 'Bearer ' + credential } : {})
+  assert.equal((await search()).status, 401)
+  assert.equal((await search(token, { ...jobSearch, resume: 'private' })).status, 422)
+  assert.equal((await search(token, { ...jobSearch, jobUrl: 'http://127.0.0.1/jobs/private' })).status, 422)
+  assert.equal((await search(token)).body.error.code, 'AI_DISABLED')
+  for (let attempt = 0; attempt < 3; attempt++) assert.equal((await search(token)).status, 503)
+  assert.equal((await search(token)).body.error.code, 'AI_RATE_LIMIT')
   assert.equal((await bearer(token + 'bad')).status, 401)
   assert.equal((await bearer(client.cookies.get('__Host-applytrack'))).status, 401)
   const claims = jwt.decode(token)
@@ -239,8 +250,36 @@ test('extension authorization enforces reauthentication, audience, scopes, expir
   const restricted = await browser().send('/extension/applications', 'POST', { company: 'Acme', title: 'Developer' },
     { Authorization: 'Bearer ' + token, 'Idempotency-Key': randomUUID() })
   assert.equal(restricted.status, 403)
+  assert.equal((await search(token)).body.error.code, 'SCOPE_DENIED')
   assert.equal((await client.write('/auth/sessions/' + session.id, undefined, 'DELETE')).status, 204)
   assert.equal((await bearer(token)).status, 401)
+  assert.equal((await search(token)).status, 401)
+})
+
+test('scoped extraction sends only a normalized public job identity to its provider', async () => {
+  const normalized = 'https://www.linkedin.com/jobs/view/123/'
+  const extracted = Object.fromEntries(Object.keys(jobShape).map(field => [field, null]))
+  const mock = createApp(config, { bcryptCost: 4, extractionProvider: async target => {
+    assert.deepEqual(target, { platform: 'LinkedIn', externalJobId: '123', normalizedJobUrl: normalized, identity: normalized })
+    return { result: { matchStatus: 'exact_match', job: { ...extracted, title: 'Engineer' },
+      fieldSources: { ...extracted, title: normalized } }, sourceUrls: [normalized] }
+  } }).listen(0, '127.0.0.1')
+  await new Promise((resolve, reject) => mock.once('listening', resolve).once('error', reject))
+  try {
+    const client = browser('http://127.0.0.1:' + mock.address().port)
+    const input = account()
+    await seedExtensionAccount(input)
+    assert.equal((await login(client, input)).status, 200)
+    const issued = await client.write('/auth/extension-sessions', { currentPassword: password })
+    const result = await client.send('/extension/extract-job', 'POST', {
+      jobUrl: normalized + '?email=private@example.test&trackingId=private', consent: true,
+    }, { Authorization: 'Bearer ' + issued.body.data.token })
+    assert.equal(result.status, 200)
+    assert.equal(result.body.data.matchStatus, 'exact_match')
+    assert.deepEqual(result.body.data.job, { title: 'Engineer' })
+  } finally {
+    await new Promise(resolve => mock.close(resolve))
+  }
 })
 
 test('extension saves through the application service with ownership, duplicate checks and idempotent replay', async () => {

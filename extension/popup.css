@@ -38,3 +38,9 @@ summary { cursor: pointer; font-weight: 650; }
 .notice.error { color: #85232b; background: #fcebec; }
 #matches article + article { border-top: 1px solid #cbd7f4; margin-top: 8px; padding-top: 8px; }
 #matches p { margin-bottom: 5px; }
+.consent { display: flex; align-items: center; gap: 8px; }
+.consent input { width: auto; min-height: auto; }
+.extraction-actions { margin: 8px 0; flex-wrap: wrap; justify-content: flex-start; }
+#ai-evidence { overflow-wrap: anywhere; }
+#ai-sources a { color: #214ac8; }
+.field-source { font-weight: 400; }

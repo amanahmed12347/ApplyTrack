@@ -297,6 +297,71 @@ test('loaded MV3 extension pairs, reviews, saves, retries and respects account r
     }, first)
     await popup.evaluate('document.querySelector("#extract").click(); true')
     await expect.poll(() => popup.evaluate('document.querySelector("#job [name=company]").value')).toBe('Example Careers')
+    await expect.poll(() => popup.evaluate('document.querySelector("#ai-availability").textContent')).toContain('unavailable')
+    await popup.close()
+    await context.route(baseURL + '/api/v1/extension/ping', async route => {
+      const response = await route.fetch()
+      const json = await response.json()
+      if (json.data) json.data.aiSearch = true
+      await route.fulfill({ response, json })
+    })
+    let searches = 0
+    let finishSearch
+    let finishRefresh
+    const searchGate = new Promise(resolve => { finishSearch = resolve })
+    const refreshGate = new Promise(resolve => { finishRefresh = resolve })
+    await context.route(baseURL + '/api/v1/extension/extract-job', async route => {
+      const refresh = ++searches === 2
+      const normalized = 'https://www.linkedin.com/jobs/view/4491852153/'
+      expect(route.request().postDataJSON()).toEqual({
+        jobUrl: normalized, consent: true, genericApproved: false, refresh,
+      })
+      await (refresh ? refreshGate : searchGate)
+      await route.fulfill({ json: { data: {
+        identity: normalized, normalizedJobUrl: normalized, matchStatus: 'exact_match', platform: 'LinkedIn',
+        externalJobId: '4491852153', job: { workMode: refresh ? 'hybrid' : 'remote', location: 'Different region' },
+        sources: [{ id: 'posting', url: normalized, title: 'Matching public posting' }], warnings: ['Review the extracted fields.'],
+      } } })
+    })
+    popup = await popupSession(cdp, worker)
+    await expect.poll(() => popup.evaluate('document.querySelector("#ai-enabled").disabled')).toBe(false)
+    await popup.evaluate('document.querySelector("#extraction-options").open = true; document.querySelector("#ai-enabled").click()')
+    await expect.poll(() => popup.evaluate('document.querySelector("#extraction-mode").value')).toBe('hybrid')
+    await popup.evaluate('document.querySelector("#extract").click()')
+    await expect.poll(() => popup.evaluate('document.querySelector("#extract").disabled')).toBe(false)
+    expect(searches).toBe(0)
+    await popup.evaluate(`(() => {
+      const mode = document.querySelector('#extraction-mode')
+      mode.value = 'ai'
+      mode.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await expect.poll(() => popup.evaluate('document.querySelector("#extraction-mode").disabled')).toBe(false)
+    await popup.evaluate('document.querySelector("#extract").click()')
+    await expect.poll(() => popup.evaluate('document.querySelector("#ai-progress").textContent')).toContain('verifying sources')
+    await popup.close()
+    popup = await popupSession(cdp, worker)
+    await expect.poll(() => popup.evaluate('document.querySelector("#ai-progress").textContent')).toContain('verifying sources')
+    finishSearch()
+    await expect.poll(() => popup.evaluate('document.querySelector("[name=workMode]").value')).toBe('remote')
+    await expect.poll(() => popup.evaluate('document.querySelector("[name=location]").value')).toBe('Canada')
+    expect(await popup.evaluate('document.querySelector("#ai-conflicts").textContent')).toContain('Different region')
+    expect(await popup.evaluate('document.querySelector("#ai-sources a").textContent')).toContain('Matching public posting')
+    expect(searches).toBe(1)
+    await popup.evaluate('document.querySelector("#search-ai").click()')
+    await expect.poll(() => searches).toBe(2)
+    await tab.evaluate(html => {
+      history.replaceState(null, '', '/jobs/search-results/?currentJobId=222')
+      document.querySelector('main').innerHTML = html
+    }, pane('222', 'Software Engineer Intern', 'Second Employer'))
+    finishRefresh()
+    await expect.poll(() => popup.evaluate('document.querySelector("#ai-progress").textContent')).toContain('selected job changed')
+    expect(await popup.evaluate('document.querySelector("[name=workMode]").value')).toBe('remote')
+    await tab.evaluate(html => {
+      history.replaceState(null, '', '/jobs/search-results/?currentJobId=4491852153')
+      document.querySelector('main').innerHTML = html
+    }, first)
+    await popup.evaluate('document.querySelector("#extraction-options").open = true; document.querySelector("#ai-enabled").click()')
+    await expect.poll(() => popup.evaluate('document.querySelector("#extraction-mode").value')).toBe('page')
     await popup.evaluate(`(() => {
       const title = document.querySelector("#job [name=title]")
       title.value = "Reviewed Platform Engineer"

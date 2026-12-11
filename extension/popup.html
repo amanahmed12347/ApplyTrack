@@ -26,6 +26,35 @@
     <section id="review" hidden>
       <div class="row heading"><h1>Review job</h1><button id="extract" type="button">Re-extract</button></div>
       <p id="extraction" class="muted"></p>
+      <details id="extraction-options">
+        <summary>Extraction settings</summary>
+        <label class="consent"><input type="checkbox" id="ai-enabled"> Allow AI search</label>
+        <p class="muted">AI search sends the public job URL to OpenAI. Your draft and page text stay in ApplyTrack.</p>
+        <p id="ai-availability" class="muted" role="status"></p>
+        <label>Extraction mode
+          <select id="extraction-mode">
+            <option value="page">Page</option>
+            <option value="ai">AI Search</option>
+            <option value="hybrid">Hybrid (recommended)</option>
+          </select>
+        </label>
+      </details>
+      <div class="row extraction-actions">
+        <button id="page-extract" type="button">Extract from Page</button>
+        <button id="search-ai" type="button" hidden>Search with AI</button>
+        <button id="cancel-ai" type="button" hidden>Cancel search</button>
+      </div>
+      <div id="approve-url" class="notice" hidden>
+        <p>Check that this is a public posting before sending its URL to OpenAI.</p>
+        <p id="public-url"></p>
+        <button id="confirm-url" type="button">Search this URL</button>
+      </div>
+      <p id="ai-progress" class="muted" role="status" hidden></p>
+      <details id="ai-evidence" hidden>
+        <summary>Sources and differences</summary>
+        <div id="ai-sources"></div>
+        <div id="ai-conflicts"></div>
+      </details>
       <form id="job">
         <div class="columns">
           <label>Company <input name="company" required maxlength="200"></label>

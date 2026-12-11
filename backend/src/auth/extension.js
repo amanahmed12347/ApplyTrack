@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import { z } from 'zod'
@@ -8,10 +9,11 @@ import { HttpError, readIdempotencyKey, respond, validate } from '../http.js'
 import { createSchema, duplicateSchema } from '../applications/validation.js'
 import { createApplication, getApplication, publicApplication } from '../applications/service.js'
 import { checkDuplicates } from '../applications/duplicates.js'
+import { createExtractionService, extractionInput } from '../extraction/service.js'
 
 const audience = 'applytrack-extension'
 const lifetime = 86400
-const scopes = ['applications:write', 'applications:read-summary', 'duplicates:check']
+const scopes = ['applications:write', 'applications:read-summary', 'duplicates:check', 'jobs:extract']
 const hash = value => createHash('sha256').update(value).digest('hex')
 const unauthorized = () => new HttpError(401, 'EXTENSION_SESSION_REQUIRED', 'Extension access expired, was revoked, or is invalid. Pair again.')
 
@@ -28,8 +30,9 @@ export async function issueExtensionSession(user, secret) {
   return { token, expiresAt: session.expiresAt }
 }
 
-export function extensionRouter(config) {
+export function extensionRouter(config, extractionProvider) {
   const router = Router()
+  const extraction = createExtractionService(config.aiSearch, extractionProvider)
   router.use(async (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     const token = /^Bearer ([\w.-]+)$/.exec(req.get('Authorization') ?? '')?.[1]
@@ -57,7 +60,15 @@ export function extensionRouter(config) {
   }
   router.get('/ping', (req, res) => {
     const { session } = req.auth
-    respond(res, { expiresAt: session.expiresAt, scopes: session.scopes, accountId: req.auth.user.id })
+    respond(res, { expiresAt: session.expiresAt, scopes: session.scopes, accountId: req.auth.user.id,
+      aiSearch: extraction.available })
+  })
+  const extractionLimit = rateLimit({
+    windowMs: 60000, limit: 6, keyGenerator: req => req.auth.user.id,
+    handler: (_req, _res, next) => next(new HttpError(429, 'AI_RATE_LIMIT', 'Too many searches. Wait a minute and try again.')),
+  })
+  router.post('/extract-job', requireScope('jobs:extract'), extractionLimit, async (req, res) => {
+    respond(res, await extraction.extract(validate(extractionInput, req.body)))
   })
   router.delete('/session', async (req, res) => {
     await Session.updateOne({ _id: req.auth.session.id }, { $set: { revokedAt: new Date() } })

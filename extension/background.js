@@ -3,6 +3,8 @@ import { extract } from './content/extract.js'
 import { linkedin } from './content/linkedin.js'
 import { indeed } from './content/indeed.js'
 import { naukri } from './content/naukri.js'
+import { publicJob } from './public-job.js'
+import { changedFields, mergeSearch, needsSearch } from './extraction-merge.js'
 
 const storage = chrome.storage.session
 const popup = chrome.runtime.getURL('popup.html')
@@ -14,13 +16,13 @@ function safeOrigin(origin) {
 const validConfig = [apiOrigin, webOrigin].every(safeOrigin)
 const invalidConfig = () => new Error('Invalid ApplyTrack connection settings.')
 
-async function request(path, token, { method = 'GET', data, key } = {}) {
+async function request(path, token, { method = 'GET', data, key, signal = AbortSignal.timeout(10000) } = {}) {
   if (!validConfig) throw invalidConfig()
   let response
   try {
     response = await fetch(apiOrigin + '/api/v1/extension' + path, {
       method, credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal,
       headers: {
         Authorization: 'Bearer ' + token,
         ...(data && { 'Content-Type': 'application/json' }),
@@ -45,7 +47,14 @@ async function request(path, token, { method = 'GET', data, key } = {}) {
   return result.data
 }
 
-const state = async () => storage.get(['connection', 'draft', 'saved'])
+const state = async () => storage.get(['connection', 'draft', 'saved', 'aiPreferences'])
+let activeSearch
+const pagePreferences = { enabled: false, mode: 'page' }
+const queueWork = action => {
+  const run = queue.then(action)
+  queue = run.catch(() => {})
+  return run
+}
 function open(path) {
   if (!validConfig) throw invalidConfig()
   return chrome.tabs.create({ url: webOrigin + path }).then(() => null)
@@ -98,11 +107,13 @@ async function requireCurrent(draft) {
 
 const commands = {
   async status() {
-    const { connection, draft, saved } = await state()
+    const { connection, draft, saved, aiPreferences = pagePreferences } = await state()
     if (!connection) return { draft, warning: validConfig ? undefined : invalidConfig().message }
     let warning
+    let capability
     try {
-      await request('/ping', connection.token)
+      const info = await request('/ping', connection.token)
+      capability = { available: info.aiSearch === true, scoped: info.scopes?.includes('jobs:extract') === true }
     } catch (error) {
       if (error.status === 401) {
         await storage.remove(['connection', 'saved'])
@@ -110,17 +121,25 @@ const commands = {
       }
       warning = error.message
     }
-    if (draft?.fields.source === linkedin.source && draft.edited === false && !draft.pending) {
-      return { expiresAt: connection.expiresAt, warning, refresh: true }
+    const base = { expiresAt: connection.expiresAt, warning, capability, aiPreferences }
+    if (draft?.fields.source === linkedin.source && draft.edited === false && !draft.pending && !draft.aiSearch) {
+      return { ...base, refresh: true }
     }
     if (saved?.context && !await currentPosting(saved)) {
-      return { expiresAt: connection.expiresAt, warning, refresh: true }
+      return { ...base, refresh: true }
     }
     const stale = draft && !draft.pending && !await currentPosting(draft)
+    if (stale && draft.edited === false && draft.aiSearch && draft.aiSearch.state !== 'pending') {
+      return { ...base, refresh: true }
+    }
     if (stale) {
       warning = 'The active page changed. Re-extract to review the current posting.'
     }
-    return { expiresAt: connection.expiresAt, draft, saved, warning }
+    if (draft?.aiSearch?.state === 'pending' && draft.aiSearch.id !== activeSearch?.id) {
+      draft.aiSearch = { state: 'error', warnings: ['AI search was interrupted. Search again when ready.'] }
+      await storage.set({ draft })
+    }
+    return { ...base, draft, saved, warning }
   },
   async pair({ token }) {
     if (typeof token !== 'string' || !token) throw new Error('Paste the pairing token from Account security.')
@@ -136,6 +155,7 @@ const commands = {
     return { expiresAt: info.expiresAt }
   },
   async disconnect() {
+    activeSearch?.controller.abort()
     const { connection } = await state()
     try {
       if (connection) await request('/session', connection.token, { method: 'DELETE' })
@@ -151,26 +171,121 @@ const commands = {
     if (!/^[a-f0-9]{24}$/.test(id)) throw new Error('Invalid application link.')
     return open('/workspace/applications/' + id)
   },
-  async detect() {
+  async detect({ pageOnly } = {}) {
     const { connection, draft } = await state()
     if (draft?.pending) throw new Error('Retry the pending save before extracting another posting.')
     const detected = await detect()
+    activeSearch?.controller.abort()
     const nextDraft = { ...detected, edited: false, selectionId: detected.fields.externalPostingId,
+      detectedUrl: detected.fields.postingUrl, fieldSources: Object.fromEntries(
+        Object.entries(detected.fields).filter(([, value]) => value).map(([key]) => [key, 'page'])),
       accountId: connection?.accountId, fields: { status: 'saved', ...detected.fields } }
+    if (draft?.context.url === nextDraft.context.url && draft.selectionId === nextDraft.selectionId) {
+      const edits = draft.editedFields ?? (draft.edited ? Object.keys(draft.fields) : [])
+      for (const key of edits) {
+        nextDraft.fields[key] = draft.fields[key]
+        nextDraft.fieldSources[key] = 'manual'
+      }
+      nextDraft.editedFields = edits
+      nextDraft.edited = edits.length > 0
+    }
     await storage.set({ draft: nextDraft })
     await storage.remove('saved')
+    if (!pageOnly) {
+      const { aiPreferences } = await state()
+      if (aiPreferences?.enabled && (aiPreferences.mode === 'ai' || (aiPreferences.mode === 'hybrid' && needsSearch(nextDraft)))) {
+        try {
+          return await commands.startAI({ automatic: true })
+        } catch (error) {
+          nextDraft.aiSearch = { state: 'error', warnings: [error.message] }
+          await storage.set({ draft: nextDraft })
+        }
+      }
+    }
     return nextDraft
+  },
+  async aiSettings({ enabled, mode }) {
+    if (typeof enabled !== 'boolean' || !['page', 'ai', 'hybrid'].includes(mode)) throw new Error('Invalid extraction settings.')
+    if (!enabled) await commands.cancelAI()
+    const aiPreferences = { enabled, mode: enabled ? mode : 'page' }
+    await storage.set({ aiPreferences })
+    return aiPreferences
+  },
+  async previewAI() {
+    const { draft } = await state()
+    if (!draft || !await currentPosting(draft)) throw new Error('Open the job and extract the current page first.')
+    const url = draft.context.url
+    const known = publicJob(url) ?? (draft.selectionId ? publicJob(draft.detectedUrl) : null)
+    const target = known ?? publicJob(url, true)
+    if (!target) throw new Error('This tab does not have a supported public job URL.')
+    return { url: target.normalizedJobUrl, generic: !known }
+  },
+  async aiDraft() {
+    const { draft, connection } = await state()
+    return { draft, connected: Boolean(connection) }
+  },
+  async startAI({ genericApproved = false, refresh = false, automatic = false }) {
+    const { draft, connection, aiPreferences } = await state()
+    if (!connection || !aiPreferences?.enabled) throw new Error('Enable AI search to continue.')
+    if (!draft || draft.pending) throw new Error('Finish the pending save before searching.')
+    const { url, generic } = await commands.previewAI()
+    if (generic && genericApproved !== true) {
+      throw new Error(automatic ? 'Review the public URL and select Search with AI for this company site.' : 'Approve the public URL before searching.')
+    }
+    if (activeSearch && draft.aiSearch?.id === activeSearch.id) return draft
+    activeSearch?.controller.abort()
+    const search = { id: crypto.randomUUID(), controller: new AbortController() }
+    activeSearch = search
+    const target = publicJob(url, generic)
+    const started = { ...draft, aiSearch: { id: search.id, state: 'pending' } }
+    await storage.set({ draft: started })
+    const finish = (result, error) => queueWork(async () => {
+      if (activeSearch !== search) return
+      try {
+        const { draft: latest } = await state()
+        if (latest?.aiSearch?.id !== search.id) return
+        let failure = error?.message
+        if (!failure && (result.identity !== target.identity || !await currentPosting(latest).catch(() => false))) {
+          failure = 'The selected job changed. Search again on the current page.'
+        }
+        await storage.set({ draft: failure
+          ? { ...latest, aiSearch: { state: 'error', warnings: [failure] } }
+          : mergeSearch(latest, result, target.identity) })
+        if (error?.status === 401) await storage.remove('connection')
+      } finally {
+        activeSearch = undefined
+      }
+    })
+    request('/extract-job', connection.token, {
+      method: 'POST', data: { jobUrl: url, consent: true, genericApproved: generic, refresh: refresh === true },
+      signal: AbortSignal.any([search.controller.signal, AbortSignal.timeout(26000)]),
+    }).then(result => finish(result), error => finish(null, error)).catch(() => {})
+    return started
+  },
+  async cancelAI() {
+    activeSearch?.controller.abort()
+    activeSearch = undefined
+    const { draft } = await state()
+    if (!draft?.aiSearch || draft.aiSearch.state !== 'pending') return draft
+    const cancelled = { ...draft, aiSearch: { state: 'error', warnings: ['AI search cancelled.'] } }
+    await storage.set({ draft: cancelled })
+    return cancelled
   },
   async draft({ fields }) {
     const { draft } = await state()
     if (!draft || draft.pending) return null
-    await storage.set({ draft: { ...draft, fields, edited: true, matches: null } })
+    const edits = changedFields(draft.fields, fields)
+    const fieldSources = { ...draft.fieldSources }
+    for (const field of edits) fieldSources[field] = 'manual'
+    await storage.set({ draft: { ...draft, fields, fieldSources, edited: true, matches: null,
+      editedFields: [...new Set([...(draft.editedFields ?? (draft.edited ? Object.keys(draft.fields) : [])), ...edits])] } })
     return null
   },
   async save({ fields, separate }) {
     const { connection, draft } = await state()
     if (!connection) throw new Error('Pair the extension to continue.')
     if (!draft) throw new Error('Open a posting or enter the job details first.')
+    if (draft.aiSearch?.state === 'pending') throw new Error('Wait for AI search or cancel it before saving.')
     const token = connection.token
     let pending = draft.pending
     if (!pending) {
@@ -213,8 +328,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || sender.url !== popup || sender.tab ||
       !message || !Object.hasOwn(commands, message.command)) return false
 
-  const run = queue.then(() => commands[message.command](message))
-  queue = run.catch(() => {})
+  const run = queueWork(() => commands[message.command](message))
   run.then(data => sendResponse({ data }), error => sendResponse({ error: error.message }))
   return true
 })

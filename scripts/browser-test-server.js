@@ -17,6 +17,7 @@ if (mongoUri.pathname !== '/applytrack_test' || mongoUri.pathname === new URL(pr
 }
 const config = readConfig({
   ...process.env, NODE_ENV: 'test', MONGO_URI: mongoUri.href, WEB_ORIGIN: 'http://localhost:5174', PORT: '5174',
+  AI_SEARCH_ENABLED: 'false', AI_SEARCH_API_KEY: '',
 })
 await mongoose.connect(config.mongoUri, { dbName: 'applytrack_test', serverSelectionTimeoutMS: 5000 })
 await Promise.all([User.init(), Session.init(), initApplications(), initScheduling(), Note.init(), Resume.init()])
