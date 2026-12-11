@@ -27,7 +27,7 @@ export const publicApplication = (job, full = true) => ({
   id: String(job._id), company: job.company, title: job.title, location: job.location, status: job.status,
   appliedOn: job.appliedOn, employmentType: job.employmentType, workMode: job.workMode,
   archivedAt: job.archivedAt, createdAt: job.createdAt, version: job.version,
-  ...(full && { salary: job.salary, source: job.source, postingUrl: job.postingUrl, description: job.description,
+  ...(full && { origin: job.origin ?? 'web', externalPostingId: job.externalPostingId ?? null, salary: job.salary, source: job.source, postingUrl: job.postingUrl, description: job.description,
     submittedAt: job.submittedAt, updatedAt: job.updatedAt, contacts: job.contacts ?? [],
     resumeId: job.resumeId ?? null, submittedResume: snapshotView(job.submittedResume),
     responseRecorded: job.responseRecorded ?? false, firstResponseOn: job.firstResponseOn ?? null,
@@ -62,8 +62,12 @@ async function lockPostingIdentity(ownerId, session) {
   await User.updateOne({ _id: ownerId }, { $inc: { postingRevision: 1 } }, { session, timestamps: false })
 }
 
-export async function createApplication(ownerId, data, key, repost) {
+export async function createApplication(ownerId, data, key, repost, origin = 'web') {
   const payload = Object.fromEntries(editable.map(field => [field, data[field] ?? null]))
+  if (origin === 'extension') {
+    payload.origin = origin
+    payload.externalPostingId = data.externalPostingId ?? null
+  }
   payload.status = data.status
   payload.appliedOn = data.appliedOn ?? null
   if (data.resumeId) payload.resumeId = data.resumeId

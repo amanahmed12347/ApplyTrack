@@ -24,6 +24,8 @@ const application = new mongoose.Schema({
   employmentType: { ...nullable(String), enum: Object.keys(employmentTypes) },
   workMode: { ...nullable(String), enum: Object.keys(workModes) },
   salary: nullable(salary),
+  origin: { type: String, enum: ['web', 'extension'], default: 'web' },
+  externalPostingId: { ...nullable(String), maxlength: 200 },
   source: { ...nullable(String), maxlength: 100 },
   postingUrl: { ...nullable(String), maxlength: 2048 },
   description: { ...nullable(String), maxlength: 50000 },

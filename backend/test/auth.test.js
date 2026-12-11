@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import jwt from 'jsonwebtoken'
+import bcrypt from 'bcrypt'
 import mongoose from 'mongoose'
 import { createApp } from '../src/app.js'
 import { Session, User } from '../src/auth/models.js'
@@ -204,4 +205,80 @@ test('repeated registration attempts are rate limited', async () => {
     assert.equal(response.status, 422)
   }
   assert.equal(response.status, 429)
+})
+
+async function seedExtensionAccount(input) {
+  const { displayName, email, password } = input
+  return User.create({ displayName, email, passwordHash: await bcrypt.hash(password, 4) })
+}
+
+test('extension authorization enforces reauthentication, audience, scopes, expiry and revocation', async () => {
+  const client = browser()
+  const input = account()
+  const user = await seedExtensionAccount(input)
+  assert.equal((await login(client, input)).status, 200)
+  const route = '/auth/extension-sessions'
+  assert.equal((await client.send(route, 'POST', { currentPassword: password })).status, 403)
+  assert.equal((await client.write(route, { currentPassword: 'wrong' })).status, 401)
+  const issued = await client.write(route, { currentPassword: password })
+  assert.equal(issued.status, 201)
+  const { token } = issued.body.data
+  const bearer = Authorization => browser().send('/extension/ping', 'GET', undefined, { Authorization: 'Bearer ' + Authorization })
+  assert.equal((await bearer(token)).status, 200)
+  assert.equal((await bearer(token + 'bad')).status, 401)
+  assert.equal((await bearer(client.cookies.get('__Host-applytrack'))).status, 401)
+  const claims = jwt.decode(token)
+  const expired = jwt.sign({}, secret, {
+    audience: claims.aud, issuer: claims.iss, subject: claims.sub, jwtid: claims.jti, expiresIn: -1,
+  })
+  assert.equal((await bearer(expired)).status, 401)
+  assert.equal((await browser().send('/auth/me', 'GET', undefined, { Cookie: '__Host-applytrack=' + token })).status, 401)
+  assert.equal((await browser().send('/resumes', 'GET', undefined, { Authorization: 'Bearer ' + token })).status, 401)
+  const session = await Session.findOne({ ownerId: user.id, kind: 'extension' })
+  await Session.updateOne({ _id: session.id }, { scopes: ['duplicates:check'] })
+  const restricted = await browser().send('/extension/applications', 'POST', { company: 'Acme', title: 'Developer' },
+    { Authorization: 'Bearer ' + token, 'Idempotency-Key': randomUUID() })
+  assert.equal(restricted.status, 403)
+  assert.equal((await client.write('/auth/sessions/' + session.id, undefined, 'DELETE')).status, 204)
+  assert.equal((await bearer(token)).status, 401)
+})
+
+test('extension saves through the application service with ownership, duplicate checks and idempotent replay', async () => {
+  const client = browser()
+  const input = account()
+  const user = await seedExtensionAccount(input)
+  assert.equal((await login(client, input)).status, 200)
+  const other = browser()
+  const otherInput = account()
+  await seedExtensionAccount(otherInput)
+  assert.equal((await login(other, otherInput)).status, 200)
+  const pair = async accountClient => (await accountClient.write('/auth/extension-sessions', { currentPassword: password })).body.data.token
+  const token = await pair(client)
+  const otherToken = await pair(other)
+  const headers = { Authorization: 'Bearer ' + token, 'Idempotency-Key': randomUUID() }
+  const path = '/extension/applications'
+  const job = { company: 'Example Inc.', title: 'Developer', postingUrl: 'https://example.test/jobs/' + randomUUID() }
+  try {
+    assert.equal((await browser().send(path, 'POST', { ...job, ownerId: user.id }, headers)).status, 422)
+    assert.equal((await browser().send(path, 'POST', { ...job, origin: 'web' }, headers)).status, 422)
+    const saved = await browser().send(path, 'POST', { ...job, description: '<b>plain text</b>' }, headers)
+    assert.equal(saved.status, 201)
+    const { id } = saved.body.data
+    assert.equal(saved.body.data.description, undefined)
+    assert.equal((await browser().send(path + '/' + id, 'GET', undefined, headers)).status, 200)
+    assert.equal((await browser().send(path + '/' + id, 'GET', undefined, { Authorization: 'Bearer ' + otherToken })).status, 404)
+    const replay = await browser().send(path, 'POST', { ...job, description: '<b>plain text</b>' }, headers)
+    assert.equal(replay.status, 200)
+    assert.equal(replay.body.data.id, id)
+    const matched = await browser().send(path + '/duplicate-check', 'POST', job, headers)
+    assert.equal(matched.body.data.confirmed[0].id, id)
+    assert.equal((await browser().send(path, 'POST', job, { ...headers, 'Idempotency-Key': randomUUID() })).status, 409)
+    assert.equal((await client.send('/applications/' + id)).body.data.origin, 'extension')
+    assert.equal((await client.send('/applications/' + id + '/activities')).body.data[0].type, 'created')
+    assert.equal((await browser().send('/extension/session', 'DELETE', undefined, headers)).status, 204)
+    assert.equal((await browser().send('/extension/ping', 'GET', undefined, headers)).status, 401)
+  } finally {
+    const { Application, ApplicationActivity, IdempotencyReceipt } = await import('../src/applications/models.js')
+    await Promise.all([Application, ApplicationActivity, IdempotencyReceipt].map(model => model.deleteMany({ ownerId: user.id })))
+  }
 })

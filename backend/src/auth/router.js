@@ -7,6 +7,7 @@ import mongoose from 'mongoose'
 import { z } from 'zod'
 import { HttpError, respond, validate } from '../http.js'
 import { Session, User } from './models.js'
+import { issueExtensionSession } from './extension.js'
 
 const duration = 24 * 60 * 60
 const csrfDuration = 30 * 60
@@ -94,7 +95,7 @@ export function authRouter(config, { bcryptCost = 12 } = {}) {
     const token = claims(req)
     if (!token) throw unauthorized()
     const session = await Session.findOne({
-      tokenHash: hash(token.jti), ownerId: token.sub, revokedAt: null, expiresAt: { $gt: new Date() },
+      kind: { $ne: 'extension' }, tokenHash: hash(token.jti), ownerId: token.sub, revokedAt: null, expiresAt: { $gt: new Date() },
     })
     if (!session) throw unauthorized()
     const user = await User.findOne({ _id: token.sub, authVersion: session.authVersion })
@@ -176,9 +177,18 @@ export function authRouter(config, { bcryptCost = 12 } = {}) {
       Session.countDocuments(filter),
     ])
     respond(res, sessions.map(item => ({
-      id: item.id, current: item.id === session.id, userAgent: item.userAgent,
+      id: item.id, current: item.id === session.id, userAgent: item.userAgent, kind: item.kind,
       createdAt: item.createdAt, expiresAt: item.expiresAt,
     })), 200, { page, limit, total, totalPages: Math.ceil(total / limit) })
+  })
+
+  router.post('/extension-sessions', limiter(15), requireCsrf, requireSession, async (req, res) => {
+    const { currentPassword } = validate(z.strictObject({ currentPassword: passwordInput }), req.body)
+    const user = await User.findById(req.auth.user.id).select('+passwordHash')
+    if (!user || user.authVersion !== req.auth.session.authVersion || !await bcrypt.compare(currentPassword, user.passwordHash)) {
+      throw new HttpError(401, 'INVALID_PASSWORD', 'The current password is incorrect.')
+    }
+    respond(res, await issueExtensionSession(user, config.secret), 201)
   })
 
   router.delete('/sessions/:id', requireCsrf, requireSession, async (req, res) => {

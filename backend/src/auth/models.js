@@ -21,6 +21,8 @@ const userSchema = new mongoose.Schema({
 
 const sessionSchema = new mongoose.Schema({
   ownerId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  kind: { type: String, enum: ['web', 'extension'], default: 'web' },
+  scopes: [String],
   tokenHash: { type: String, required: true, unique: true },
   authVersion: { type: Number, required: true },
   expiresAt: { type: Date, required: true, expires: 0 },
