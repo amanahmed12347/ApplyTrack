@@ -1,18 +1,299 @@
 # ApplyTrack
 
-ApplyTrack is a private job-search workspace with a dashboard, application list and board, calendar, hiring history, interviews and assessments, follow-ups, in-app reminders, private resume versions, notes, and recruiter contacts.
+**A job-search workspace for tracking applications, interviews, and follow-ups.**
 
-## Project at a glance
+ApplyTrack combines a private dashboard with a Chrome extension that captures job details for review. Save a posting, track its hiring history, and keep related interviews, recruiter contacts, and resume versions in one place.
 
-- **Purpose:** Track job applications, interviews, reminders, and résumé versions in one place. A Chrome extension can capture supported job postings for review.
-- **Engineering:** React and Express share an HTTP API backed by MongoDB. The API exposes separate liveness and database-readiness endpoints, and a background worker processes reminders and file scanning.
-- **Try it:** Follow the [Windows setup](#local-setup-on-windows) and run the [test and build checks](#tests-and-checks).
+![React](https://img.shields.io/badge/React-frontend-087ea4)
+![Node.js](https://img.shields.io/badge/Node.js-24%20LTS-339933)
+![Express](https://img.shields.io/badge/Express-REST%20API-222222)
+![MongoDB](https://img.shields.io/badge/MongoDB-replica%20set-47a248)
+![Chrome](https://img.shields.io/badge/Chrome-Manifest%20V3-4285f4)
 
-## Stack
+[Source code](https://github.com/amanahmed12347/ApplyTrack) · [Issues](https://github.com/amanahmed12347/ApplyTrack/issues) · [Local setup](#getting-started)
 
-React, JavaScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query on the web. Node.js 24 LTS, Express, Mongoose, MongoDB, JWT, and bcrypt on the API.
+## Contents
 
-## Local setup on Windows
+- [About the project](#about-the-project)
+- [Key features](#key-features)
+- [Technology stack](#technology-stack)
+- [Screenshots](#screenshots)
+- [System architecture](#system-architecture)
+- [Job extraction workflow](#job-extraction-workflow)
+- [Project structure](#project-structure)
+- [Database design](#database-design)
+- [REST API overview](#rest-api-overview)
+- [Getting started](#getting-started)
+- [Environment variables](#environment-variables)
+- [Chrome extension installation](#chrome-extension-installation)
+- [Security features](#security-features)
+- [Testing and verification](#testing-and-verification)
+- [Known limitations](#known-limitations)
+- [Future improvements](#future-improvements)
+- [Author and license](#author-and-license)
+
+## About the project
+
+Job searches span job boards, forms, calendars, email, and multiple resume versions. ApplyTrack gives each posting a single record with its status, history, and next actions. The browser extension cuts down on repetitive entry, while review and duplicate checks keep the user in control of what gets saved.
+
+## Key features
+
+| Area | What you can do |
+| --- | --- |
+| Account security | Register, sign in, change passwords, pair the extension, and revoke sessions. |
+| Application tracker | Search and filter applications, move them through seven hiring statuses, review their activity history, and archive or restore records. |
+| Interviews and assessments | Schedule rounds, record outcomes, and review upcoming work in the agenda or calendar. |
+| Reminders and notifications | Set reminders and receive in-app notifications through a background worker. |
+| Resume library | Upload private PDF versions, monitor scan status, and associate a ready version with an application. |
+| Recruiter contacts and follow-ups | Keep contacts, plain-text notes, due dates, reminders, and outcomes with the application. |
+| Dashboard and Kanban | Review status counts, monthly submissions, response and interview rates, and active applications by column. |
+| Duplicate review | Check confirmed posting identity and possible matches. Restore archived records or record a deliberate repost with a reason. |
+| Chrome capture | Extract details from supported job pages into an editable draft. Confirm the save after checking for duplicates. |
+| Optional AI-assisted capture | Page, AI Search, and Hybrid modes are implemented. Exact posting checks and form population are covered by mocked provider tests. A live provider run remains unverified. |
+
+Response rate uses explicitly recorded employer responses. Interview conversion counts distinct submitted applications that reach the interview stage or have a qualifying interview. Known actual application dates drive monthly submission counts.
+
+## Technology stack
+
+| Area | Technologies |
+| --- | --- |
+| Frontend | React, Vite, Tailwind CSS, React Router, TanStack Query, Axios |
+| Backend and database | Node.js 24 LTS, Express, MongoDB replica set, Mongoose |
+| Authentication and validation | JWT, bcrypt, HttpOnly cookies, CSRF tokens, Zod, Helmet, express-rate-limit |
+| Extension | Chrome Manifest V3, JavaScript, service worker, activeTab and scripting APIs |
+| Optional search | OpenAI Responses API with hosted web search and structured output |
+| Background processing | Node.js worker with MongoDB leases for reminders, resume scans, and cleanup |
+| Storage and scanning | Private filesystem PDF storage, ClamAV |
+| Testing and development | Node.js test runner, Playwright, npm, ESLint, Git |
+
+## Screenshots
+
+Captured from the running application with fictional account and job data. The extension review uses a mocked search response.
+
+![ApplyTrack Dashboard](assets/screenshots/dashboard.png)
+
+| Application board | Calendar |
+| --- | --- |
+| ![ApplyTrack Application board](assets/screenshots/kanban.png) | ![ApplyTrack Calendar](assets/screenshots/calendar.png) |
+
+<details>
+<summary>More workspace screens</summary>
+
+- [Landing page](assets/screenshots/landing.png)
+- [Registration](assets/screenshots/register.png)
+- [Sign in](assets/screenshots/login.png)
+- [Applications list](assets/screenshots/applications.png)
+- [Add application](assets/screenshots/add-application.png)
+- [Application details](assets/screenshots/application-details.png)
+- [Activity history](assets/screenshots/activity-timeline.png)
+- [Upcoming agenda](assets/screenshots/upcoming.png)
+- [Interview scheduling](assets/screenshots/schedule-interview.png)
+- [Private resume library](assets/screenshots/resumes.png)
+- [Notes, contacts, and follow-ups](assets/screenshots/notes-contacts-follow-ups.png)
+- [Notifications](assets/screenshots/notifications.png)
+- [Account security](assets/screenshots/account-security.png)
+- [Duplicate review](assets/screenshots/duplicates.png)
+
+</details>
+
+<details>
+<summary>Chrome extension screens</summary>
+
+![ApplyTrack Extension pairing](assets/screenshots/chrome-extension.png)
+
+![ApplyTrack Extension review with mocked AI search](assets/screenshots/extension-review.png)
+
+</details>
+
+<details>
+<summary>Mobile screens</summary>
+
+- [Mobile landing page](assets/screenshots/mobile-landing.png)
+- [Mobile dashboard](assets/screenshots/mobile-dashboard.png)
+- [Mobile calendar](assets/screenshots/mobile-calendar.png)
+
+</details>
+
+## System architecture
+
+```mermaid
+flowchart LR
+    U["User"] --> F["React workspace"]
+    U --> E["Chrome extension"]
+    F --> API["Express REST API"]
+    E --> API
+    API --> Auth["Cookie and bearer session checks"]
+    Auth --> S["Application and scheduling services"]
+    Auth --> AI["Optional job extraction service"]
+    S --> DB[("MongoDB replica set")]
+    Auth --> DB
+    S --> Files["Private PDF storage"]
+    AI --> Search["OpenAI hosted web search"]
+    W["Background worker"] --> DB
+    W --> Files
+    W --> Scan["ClamAV"]
+    W --> N["In-app inbox records"]
+    N --> DB
+```
+
+## Job extraction workflow
+
+```mermaid
+flowchart TD
+    A["Open a posting and invoke the extension"] --> B["Capture the active tab URL"]
+    B --> C["Read available page fields"]
+    C --> D{"Opted into AI search and mode calls for it?"}
+    D -->|Yes| E["Normalize the public URL and search"]
+    E --> F["Check the returned source against posting identity"]
+    F --> G["Validate structured fields and merge exact matches"]
+    D -->|Page mode| H["Populate review form"]
+    G --> H
+    F -->|Unverified or unavailable| H
+    H --> I["User edits and confirms save"]
+    I --> J["Check for duplicate applications"]
+    J --> K["Save reviewed application and activity"]
+    K --> L[("MongoDB")]
+```
+
+The draft stays editable through the review. Hybrid fills missing fields when a matching source is available, and conflicts appear for review. The extension keeps the existing save and duplicate workflow for all modes.
+
+## Project structure
+
+```text
+frontend/src/        React workspace, tracking, scheduling, and records screens
+frontend/test/       Playwright regression tests
+backend/src/         Express routes, services, MongoDB models, and workers
+backend/test/        HTTP, domain, and extraction tests
+extension/           Unpacked Chrome extension and page extractors
+shared/              Shared application field definitions
+scripts/             Database initialization and browser test server
+assets/screenshots/   Application captures using fictional data
+```
+
+## Database design
+
+```mermaid
+erDiagram
+    USER ||--o{ SESSION : owns
+    USER ||--o{ APPLICATION : tracks
+    USER ||--o{ RESUME : uploads
+    USER ||--o{ REMINDER : owns
+    USER ||--o{ NOTIFICATION : receives
+    APPLICATION ||--o{ APPLICATION_ACTIVITY : records
+    APPLICATION ||--o{ INTERVIEW : schedules
+    APPLICATION ||--o{ NOTE : contains
+    APPLICATION o{--o| RESUME : references
+    INTERVIEW o|--o{ REMINDER : schedules
+    REMINDER ||--o| NOTIFICATION : delivers
+```
+
+Recruiter contacts live within applications. Notes also represent follow-up tasks. Interview and assessment records share a collection. Resume PDFs live in private storage, with MongoDB storing scan state and file metadata. Idempotency receipts support retry-safe writes, and deletion tasks track deferred cleanup.
+
+## REST API overview
+
+All paths use the `/api/v1` prefix. Browser writes use the signed-in cookie and CSRF token. Extension routes use the paired bearer token.
+
+### Health and authentication
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /health/live | API liveness |
+| GET | /health/ready | MongoDB readiness |
+| GET | /auth/csrf | Request a CSRF token |
+| POST | /auth/register | Register |
+| POST | /auth/login | Start a browser session |
+| GET | /auth/me | Read the current user and session expiry |
+| POST | /auth/logout | End the current session |
+| POST | /auth/change-password | Change the password and replace the current session |
+| GET | /auth/sessions | List active sessions, 20 per page |
+| DELETE | /auth/sessions/:id | Revoke an owned session |
+| POST | /auth/extension-sessions | Authorize a scoped extension session with password confirmation |
+
+### Applications
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | /applications | List and filter applications, or save a new one |
+| GET, PATCH, DELETE | /applications/:id | Read, edit, or queue permanent deletion |
+| PATCH | /applications/:id/status | Set any hiring status with an optional reason and effective date |
+| PATCH | /applications/:id/archive | Archive or restore by sending `archived` as a boolean |
+| GET | /applications/:id/activities | Read an application's immutable activity history |
+
+### Interviews, assessments and reminders
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | /applications/:id/interviews | List and schedule an application's interviews and assessments |
+| GET | /interviews | List events across active applications |
+| GET, PATCH | /interviews/:id | Read or edit event details, including outcome |
+| POST | /interviews/:id/reschedule, /interviews/:id/cancel, /interviews/:id/complete | Update a schedule, cancel, complete or record a no-show |
+| GET, POST | /reminders | List reminders or create a custom or follow-up reminder |
+| GET, PATCH | /reminders/:id | Read a reminder or edit a user-managed reminder |
+| POST | /reminders/:id/cancel | Cancel a user-managed reminder |
+| GET | /activities/upcoming | Read the paginated agenda |
+
+### Notifications
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /notifications | Read the inbox, unread count and bulk-read watermark |
+| PATCH, DELETE | /notifications/:id/read, /notifications/:id | Change read state or delete a notification |
+| POST | /notifications/read-all | Mark notifications read through a supplied sequence |
+| GET, PATCH | /users/me/settings/notifications | Read or update notification preferences and display time zone |
+
+### Private resumes
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | /resumes | List owned versions or submit a multipart upload with `file`, `name`, and `versionLabel` |
+| GET, PATCH, DELETE | /resumes/:id | View metadata, rename, archive or restore, or queue eligible deletion |
+| GET | /resumes/:id/file | Download an authorized, verified PDF attachment |
+
+### Notes and follow-ups
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET, POST | /applications/:id/notes | List or create a note or follow-up |
+| GET, PATCH, DELETE | /notes/:id | View, edit, reschedule or delete a note |
+| POST | /notes/:id/complete, /notes/:id/cancel | Complete or cancel a follow-up |
+| GET | /follow-ups | List follow-ups by state and date, with an overdue filter |
+
+### Dashboard and calendar
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /dashboard/summary, /dashboard/monthly | Current totals, hiring rates, and date-only monthly submission counts |
+| GET | /dashboard/recent, /dashboard/commitments | Recent applications and activity, scheduled events, and follow-up counts |
+| GET | /activities/calendar | Activities and reminders for an inclusive local date range, up to 93 days |
+
+### Duplicate detection
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /applications/duplicate-check | Review confirmed and possible matches from the signed-in account |
+| POST | /applications/:id/posting-instances | Create a deliberate repost from a confirmed match, with a reason and idempotency key |
+
+### Chrome extension and AI extraction
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /extension/ping | Verify session and discover AI search availability |
+| DELETE | /extension/session | Revoke the current extension session |
+| POST | /extension/applications/duplicate-check | Check duplicates for the authenticated owner |
+| POST | /extension/applications | Save a reviewed application |
+| GET | /extension/applications/:id | Read an owned application summary |
+| POST | /extension/extract-job | Search a public posting with explicit consent and extraction scope |
+
+Creation endpoints that support retry protection accept `Idempotency-Key`. Versioned edits send `If-Match` and return HTTP 409 for stale versions. Calendar ranges use the workspace time zone.
+
+## Getting started
+
+Clone the repository, then run the Windows setup from the project directory.
+
+```powershell
+git clone https://github.com/amanahmed12347/ApplyTrack.git
+Set-Location ApplyTrack
+```
 
 1. Install [Node.js 24 LTS](https://nodejs.org/en/download) with npm and [MongoDB Community Server](https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-windows/). Make their binaries available to PowerShell, or use their full paths. Run `node --version` and `npm --version`.
 2. From the repository root, install the locked dependencies and create your local configuration.
@@ -62,135 +343,74 @@ Run `freshclam.exe --config-file=C:\path\to\freshclam.conf` to download or refre
 
 On Windows the default private storage base is `%LOCALAPPDATA%\ApplyTrack\resumes`. Set `RESUME_STORAGE_DIR` to override the base for both API and worker. ApplyTrack appends the database name, so development and test files use distinct directories. Use a private persistent directory outside the repository, or the ignored `.local/resumes` for local development. Keep filesystem access restricted to the service account. Back up the MongoDB database and file directory together to preserve resume availability.
 
-## Tests and checks
+For a same-origin server, run `npm run build` followed by `npm start`. Set `NODE_ENV=production` and an HTTPS `WEB_ORIGIN` when serving behind a TLS reverse proxy. Keep the reminder worker running separately.
 
-Keep MongoDB running while testing.
+## Environment variables
+
+| Variable | Purpose | Required | Safe example |
+| --- | --- | --- | --- |
+| PORT | Express port | Default | 4100 |
+| WEB_ORIGIN | Exact browser origin for web auth and Vite | Yes | http://localhost:5175 |
+| MONGO_URI | Development replica-set URI | Yes | mongodb://127.0.0.1:27018/applytrack_dev?replicaSet=applytrack |
+| TEST_MONGO_URI | Isolated database for tests | For tests | mongodb://127.0.0.1:27018/applytrack_test?replicaSet=applytrack |
+| JWT_SECRET | Session signing secret | Yes | Generate locally |
+| NODE_ENV | Runtime environment | Default | development |
+| RESUME_STORAGE_DIR | Private resume storage base | Optional | .local/resumes |
+| RESUME_CLAMSCAN_EXE | Absolute path to clamscan.exe | For resume scanning | C:\tools\clamav\clamscan.exe |
+| RESUME_CLAMAV_DB | Absolute path to ClamAV signatures | For resume scanning | C:\tools\clamav\database |
+| AI_SEARCH_ENABLED | Enables backend AI search | Optional | false |
+| AI_SEARCH_API_KEY | Provider key | For AI search | Leave empty in shared configuration |
+| AI_SEARCH_MODEL | Responses API model | Optional | gpt-5.4-mini |
+| AI_SEARCH_TIMEOUT_MS | Provider deadline | Optional | 18000 |
+| AI_SEARCH_CACHE_SECONDS | Verified public result cache lifetime | Optional | 300 |
+
+## Chrome extension installation
+
+1. Open Chrome’s `chrome://extensions` page and enable **Developer mode**.
+2. Select **Load unpacked** and choose the [extension](extension) folder.
+3. Sign into ApplyTrack and open **Account security**. Confirm your password and authorize the Chrome extension.
+4. Use **Copy token**, paste it into the popup, and select **Connect**.
+5. Open a job posting, run extraction, and review the draft before selecting **Save application**.
+
+For optional AI search, set `AI_SEARCH_ENABLED=true` and configure `AI_SEARCH_API_KEY` in the backend environment. Restart the API, reload the extension, and pair again if the new scope is needed. In the popup, enable **Allow AI search** and choose **Hybrid** or **AI Search**. Generic company-site URLs require confirmation before search. [OpenAI web search and configuration](https://developers.openai.com/api/docs/guides/tools-web-search)
+
+## Security features
+
+- Browser JWTs use HttpOnly cookies. Production cookie handling requires HTTPS. MongoDB stores hashed session identifiers and supports revocation.
+- Bcrypt protects account passwords. Authenticated browser writes use origin and CSRF checks. Extension sessions use a separate audience and scoped bearer access.
+- The API validates inputs and checks record ownership. MongoDB-backed posting identity protects against confirmed duplicates, and idempotency keys protect retried saves.
+- Resume downloads require ownership, a clean scan, and a matching file hash. PDF storage is private.
+- Login, registration, and AI search have rate limits. AI credentials stay in the backend. The external provider receives the normalized public posting URL and identity after consent.
+
+## Testing and verification
+
+Start the development MongoDB replica set before running these checks. Backend and browser suites share a separate test database, so run them sequentially. Playwright uses Microsoft Edge for web regression tests and Chromium for the unpacked extension.
 
 ```powershell
-npm run lint
-npm test
+npx playwright install chromium
+npm test -- --test-concurrency=1
 npm run build
 npm run test:browser
+npm run lint
 npm audit
 ```
 
-The backend suite uses HTTP requests and the real testing replica set. The Playwright suite uses the production frontend build, a separate localhost port (5174), and the testing database. Install Microsoft Edge if it is unavailable. Run backend and browser suites sequentially when they share a testing database.
+For a focused extension run, use `npm run test:browser -- --project=desktop extension.spec.js`. For deterministic AI extraction tests, use `node --test backend/test/extraction.test.js`. Those tests use mocked provider responses.
 
-## Application tracking
+Portfolio verification passed 39 backend tests and 14 applicable browser tests across runs. The two mobile tests that hit the registration rate limit passed on a fresh test server. Production build and lint passed, and the dependency audit reported zero vulnerabilities.
 
-Open **Applications** from the workspace sidebar. Enter a company and job title to save a job. Fill in optional details when you know them. Use the application details page to change hiring status, record a known application date, and review past changes. Edit the submission section to correct a mistaken submission.
+## Known limitations
 
-Search and filters are stored in the list URL. Use **Archived** to view or restore archived applications. Permanent deletion removes the record from the app immediately and queues cleanup of the record and its history.
+- Extension extraction depends on the site layout, page access, and available job data. Manual entry is available.
+- AI search needs a configured provider, a public source for the exact posting, and user consent. Live provider verification is pending.
+- Notifications are in-app. The worker must be running to deliver reminders and process scans.
+- Resume downloads require a configured, current ClamAV database. The development extension targets local ApplyTrack origins. A hosted build needs its own HTTPS origin and matching extension host permissions.
 
-Schedule interviews and assessments from an application. **Upcoming** groups scheduled events, pending follow-up tasks, and standalone reminders into Today, Upcoming and Overdue. Open the header bell for recent notifications, or use the full inbox to read, mark unread, mark all read, or delete. Notification preferences control the display time zone, in-app delivery and defaults for new event reminders.
+## Future improvements
 
-Use **Resumes** to upload private PDFs, track scan state, rename, download or archive immutable versions. Select a ready version on an application and explicitly change or detach it when needed. The application detail page also holds plain-text notes, recruiter contacts, and follow-ups with a due time, optional reminder and outcome.
+- Verify a live provider search through review and save once authorized provider credentials are available.
+- Expand site compatibility tests as job boards change their layouts.
 
-Use **Dashboard** to review counts, hiring rates, recent activity and upcoming work. **Board view** shows active applications in seven paginated status columns. Use the status controls to move a card and choose what happens to its reminders. **Calendar** shows activities and reminders in the workspace time zone. Select a date to see its items, schedule an activity, or open an event to reschedule it.
+## Author and license
 
-### Analytics definitions
-
-- Total counts tracked application records, including saved jobs. Status counts reflect the current status. A submission requires the existing submission marker. Monthly bars count known actual application dates and include zero months. Unknown dates are shown separately.
-- Response rate divides applications with an explicitly recorded employer response by submitted applications. Record or correct the response in **Edit application**. A response can be recorded without a known response date.
-- Interview conversion counts distinct submitted applications that have reached Interview status or have a scheduled or completed interview. Multiple rounds count once. The dashboard uses existing activity history and interview records, and you can correct the interview fact in **Edit application**.
-- Both rates show their numerator and denominator. A zero denominator displays **Not enough data**. An explicit submission-date cohort excludes unknown dates. Default metrics exclude archived and deleted records.
-
-## API
-
-All endpoints use the `/api/v1` prefix.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | /health/live | API liveness |
-| GET | /health/ready | MongoDB readiness |
-| GET | /auth/csrf | Request a CSRF token |
-| POST | /auth/register | Register |
-| POST | /auth/login | Start a browser session |
-| GET | /auth/me | Read the current user and session expiry |
-| POST | /auth/logout | End the current session |
-| POST | /auth/change-password | Change the password and replace the current session |
-| GET | /auth/sessions | List active sessions, 20 per page |
-| DELETE | /auth/sessions/:id | Revoke an owned session |
-| GET, POST | /applications | List and filter applications, or save a new one |
-| GET, PATCH, DELETE | /applications/:id | Read, edit, or queue permanent deletion |
-| PATCH | /applications/:id/status | Set any hiring status with an optional reason and effective date |
-| PATCH | /applications/:id/archive | Archive or restore by sending `archived` as a boolean |
-| GET | /applications/:id/activities | Read an application's immutable activity history |
-| GET, POST | /applications/:id/interviews | List and schedule an application's interviews and assessments |
-| GET | /interviews | List events across active applications |
-| GET, PATCH | /interviews/:id | Read or edit event details, including outcome |
-| POST | /interviews/:id/reschedule, /cancel, /complete | Update a schedule, cancel, complete or record a no-show |
-| GET, POST | /reminders | List reminders or create a custom or follow-up reminder |
-| GET, PATCH | /reminders/:id | Read a reminder or edit a user-managed reminder |
-| POST | /reminders/:id/cancel | Cancel a user-managed reminder |
-| GET | /activities/upcoming | Read the paginated agenda |
-| GET | /notifications | Read the inbox, unread count and bulk-read watermark |
-| PATCH, DELETE | /notifications/:id/read, /notifications/:id | Change read state or delete a notification |
-| POST | /notifications/read-all | Mark notifications read through a supplied sequence |
-| GET, PATCH | /users/me/settings/notifications | Read or update notification preferences and display time zone |
-| GET, POST | /resumes | List owned versions or submit a multipart upload with `file`, `name`, and `versionLabel` |
-| GET, PATCH, DELETE | /resumes/:id | View metadata, rename, archive or restore, or queue eligible deletion |
-| GET | /resumes/:id/file | Download an authorized, verified PDF attachment |
-| GET, POST | /applications/:id/notes | List or create a note or follow-up |
-| GET, PATCH, DELETE | /notes/:id | View, edit, reschedule or delete a note |
-| POST | /notes/:id/complete, /notes/:id/cancel | Complete or cancel a follow-up |
-| GET | /follow-ups | List follow-ups by state and date, with an overdue filter |
-| GET | /dashboard/summary, /dashboard/monthly | Current totals, hiring rates, and date-only monthly submission counts |
-| GET | /dashboard/recent, /dashboard/commitments | Recent applications and activity, scheduled events, and follow-up counts |
-| GET | /activities/calendar | Activities and reminders for an inclusive local date range, up to 93 days |
-| POST | /applications/duplicate-check | Review confirmed and possible matches from the signed-in account |
-| POST | /applications/:id/posting-instances | Create a deliberate repost from a confirmed match, with a reason and idempotency key |
-
-## Technical decisions
-
-- Use one Express API and serve the Vite build from Express for a same-origin deployment. Run `npm run build` then `npm start` to try the combined server. For production set `NODE_ENV=production`, use an HTTPS `WEB_ORIGIN`, and configure TLS at the reverse proxy.
-- Authentication uses 24-hour signed JWTs in HttpOnly cookies. Production uses Secure, SameSite=Lax, host-only cookies. MongoDB stores hashed session identifiers and checks session and password versions on every authenticated request.
-- Unsafe auth requests require the configured origin and a signed CSRF token in `X-CSRF-Token`. Request the token using the same browser cookie jar before the write.
-- A normalized unique email index prevents duplicate registrations. Bcrypt uses cost 12 in development and production. Password changes run in a transaction and invalidate all previous sessions. Session revocation uses an atomic owner-and-active-state filter and requires no version header.
-- Rate limits run in memory for a single API process. A multi-instance deployment would need a shared limiter and a trusted proxy configuration for client IPs.
-- Application and history writes use the same MongoDB transaction. Application dates are calendar dates, separate from the time a record was saved and the time a submission was recorded. Leaving the application date blank preserves it as unknown.
-- Application creation requires an `Idempotency-Key` (a UUID works). The same key and data return the existing record during the receipt window (at least 24 hours). Reusing the key with different data returns 409. Edits, status changes, archive and restore, and deletion require the record's `If-Match` version. A stale version returns 409.
-- MongoDB enforces confirmed posting identities per owner, including archived records. URLs keep job-identifying parameters and drop known trackers. Possible matches use normalized company and title with the same or unknown location. They warn without blocking a separate save. The duplicate review can open or restore an owned match. A deliberate repost requires a reason and a shared confirmed identity, then receives a server-generated posting-instance ID. Normal saves continue to detect reposts even after the original record is deleted.
-- The API runs a small cleanup worker that resumes durable deletion tasks when it restarts. A 202 response confirms that the application is hidden and cleanup is queued. Each cleanup batch uses a transaction and retries failed work.
-- Interviews and assessments share one collection and have their own status. Event and reminder creates use `Idempotency-Key`. Scheduling and notification edits use `If-Match`. Event writes accept explicit instants with an offset or local date-time values with an IANA zone. Ambiguous local times require the earlier or later occurrence. ApplyTrack stores UTC instants and retains the selected zone. Overlap checks allow a one-hour window when an event has no end time.
-- Reminders default to 24 hours and 1 hour before events. A reschedule commits the new schedule, history, and replacement reminders together. Delivered notifications remain readable and show when they refer to a previous schedule. Archiving cancels pending reminders, and restoring keeps them cancelled. Moving into Offer, Rejected or Withdrawn cancels pending reminders unless the user chooses to keep them. Event status stays independent.
-- The reminder worker polls MongoDB every 15 seconds and uses renewable 60-second leases. It retries failed deliveries up to five attempts, expires event reminders after the event starts, and catches up custom or follow-up reminders for up to seven days. The inbox polls every 30 seconds while visible. Bulk read uses the owner-local `throughSequence` from the inbox response, so notifications delivered after that response stay unread.
-- The agenda shows the next 90 days by default together with overdue items. The event API accepts fixed reminder instants, while the schedule form offers custom offsets. Phase 3 standalone follow-up reminders stay in place. New follow-ups are tasks in Notes, with a schedule version and their own reminder lifecycle. The worker checks the source version before delivery. Older standalone reminders keep their previous behavior and are not copied into tasks.
-- Resume uploads are bounded at 5 MiB, with up to 20 active versions per account. Uploads use private filesystem storage and MongoDB metadata. The worker retries interrupted work, quarantines files until scanning completes and checks file integrity before making a version ready. Download rechecks the stored content hash. A linked version can be archived, and permanent deletion requires detaching its live applications first.
-- Application create and edit accept an optional `resumeId` and a contact list of up to ten entries. A null `resumeId` on edit detaches the version. Application details keep the submitted version snapshot even after a rename or archive. Contacts are returned in the owned application detail and excluded from activity metadata. Note and follow-up creation use `Idempotency-Key`. Follow-up reminder offsets use minutes before the due time, and zero means at the due time.
-- The ZIPs are preserved locally as reference material. Git ignores them, the local database, credentials, build output, logs, and dependencies.
-
-## Chrome extension
-
-The unpacked Manifest V3 extension lives in [extension](extension). It reads the active posting when you open the popup or click **Re-extract**, shows an editable draft, checks for duplicates and saves the application through the existing API after you confirm. Adapters cover common LinkedIn Jobs, Indeed and Naukri layouts. The generic extractor uses JobPosting structured data and may fall back to visible page fields. Manual entry is available for incomplete or restricted pages.
-
-1. Start ApplyTrack using the local setup above. Open [ApplyTrack](http://localhost:5175) and sign in.
-2. In Chrome, enter `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the repo’s `extension` directory. There is no build step.
-3. Open **Account security**, confirm your password under **Chrome extension**, and choose **Authorize Chrome extension**. Copy the pairing token into the extension and choose **Connect**.
-4. Open an individual job posting and click **ApplyTrack** in the toolbar. Check the company, title, and any optional details. The initial status is **Saved** and the application date is blank. Choose **Save application**, then **Open application** to check the record. A confirmed match links to the existing record. Use the web app to restore an archived record or enter a deliberate repost.
-
-The extension requests `activeTab` and `scripting` for user-triggered extraction. It uses `storage` for the reviewed draft and pairing credential, and a localhost host permission for the development API. The service worker sends API requests only to the fixed API origin in [origins.js](extension/origins.js) and rejects redirects. A production distribution needs fixed HTTPS origins and a matching production host permission. The content extractor reads page data in the isolated world, with no credential access.
-
-Pairing uses a 24-hour JWT with its own audience and server-side session. It grants application creation, application summary access and duplicate checks. You can revoke access from **Active sessions** or disconnect in the popup. The credential, draft and pending save key last for the Chrome session, including popup closures and service-worker restarts. Restarting Chrome clears them. If a save outcome was uncertain when Chrome closed, check the dashboard before entering the job again. Layout changes, sign-in walls and restricted tabs can limit extraction.
-
-The web endpoint `POST /api/v1/auth/extension-sessions` issues the credential after password confirmation. Under `/api/v1/extension`, the bearer routes are `GET /ping`, `DELETE /session`, `POST /applications/duplicate-check`, `POST /applications`, and `GET /applications/:id`. Sessions carry a kind and scopes. The existing Applications collection stores the trusted creation origin and optional external posting ID.
-
-Run `npm test` for API coverage. Build with `npm run build`, install Playwright Chromium with `npx playwright install chromium` if missing, then run `npm run test:browser -- --project=desktop extension.spec.js` for extraction fixtures and the unpacked extension test against the dedicated test database.
-
-### Optional AI job search
-
-**Page** uses the existing DOM adapters and works without an API key. **AI Search** searches for the exact public posting on each extraction. **Hybrid** starts with the page and searches when company, title, location, or description is missing. **Search with AI** starts a search on demand. Review the fields, source links, and any disagreements before saving. ApplyTrack keeps edits and page values, and fills missing fields from an exact search result. Conflicting AI values can be applied individually.
-
-1. Set `AI_SEARCH_ENABLED=true` and `AI_SEARCH_API_KEY` to your OpenAI API key in the backend `.env`. The default `AI_SEARCH_MODEL` is `gpt-5.4-mini`. Optional settings are `AI_SEARCH_TIMEOUT_MS` (18,000 by default, 1,000–22,000 supported) and `AI_SEARCH_CACHE_SECONDS` (300 by default, 0–900 supported).
-2. Restart the backend and reload ApplyTrack on `chrome://extensions`. Pair again from **Account security** if the extension asks you to reconnect for the new `jobs:extract` scope.
-3. Open a posting, open **Extraction settings** in the popup, and opt in to **Allow AI search**. Choose **Hybrid** and click **Re-extract**, or click **Search with AI**. For a generic company site, approve the displayed public URL before searching. Turn off **Allow AI search** when you want to return to Page mode.
-
-ApplyTrack uses the OpenAI Responses API with hosted web search and strict structured output. One API key covers search and extraction, and the API exposes retrieval sources that ApplyTrack checks against the normalized posting identity before filling fields. The recommended model supports both features and requires a billed API tier. Search calls and model tokens are metered. Published limits vary by API tier. [Web search](https://developers.openai.com/api/docs/guides/tools-web-search) · [Model and limits](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Pricing](https://platform.openai.com/pricing)
-
-Gemini also provides Google Search grounding and citations, with tool quotas, structured-output support, and free-tier availability varying by model. OpenRouter offers hosted search and model-specific structured output, with search-provider fees and privacy policies to review. Combining a dedicated search API such as Brave with a model gives more control over the retrieved results and adds a second service and request. ApplyTrack uses one provider to keep the setup and verification path simple. Search latency and retrieval coverage vary by site, and an indexed listing may be stale. [Gemini grounding](https://ai.google.dev/gemini-api/docs/google-search) · [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [OpenRouter web search](https://openrouter.ai/tool/web-search/) · [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs) · [Brave pricing](https://api-dashboard.search.brave.com/documentation/pricing)
-
-The scoped endpoint `POST /api/v1/extension/extract-job` accepts a public job URL and explicit consent. Only its normalized public URL and posting identity go to OpenAI. Account records, draft text, page contents, and credentials stay in ApplyTrack. The server contacts the fixed provider endpoint and does not fetch job URLs. Provider data retention follows the provider's API policy. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
-
-Verified public results may be reused from a short in-process cache. **Refresh AI search** requests fresh results. Closing the popup preserves the draft and search state for the Chrome session. Cancelling discards the pending result, though a provider request already sent can still be billed. An interrupted search can be restarted manually. The extension leaves the page draft available when search fails or cannot identify the exact posting. Current job availability still requires review.
-
-Run `node --test backend/test/extraction.test.js` for deterministic provider, URL, and merge tests. The unpacked Chromium test uses mocked search responses, and neither suite makes billable calls.
+Maintained by [amanahmed12347](https://github.com/amanahmed12347). License selection is pending.

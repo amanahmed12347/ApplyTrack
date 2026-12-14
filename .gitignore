@@ -9,3 +9,12 @@ coverage/
 playwright-report/
 test-results/
 /*.zip
+/output/
+*.pem
+*.pfx
+*.key
+/*.pdf
+/browser-profiles/
+/uploads/
+/quarantine/
+/.tmp/
