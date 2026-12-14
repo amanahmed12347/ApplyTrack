@@ -2,6 +2,12 @@
 
 ApplyTrack is a private job-search workspace with a dashboard, application list and board, calendar, hiring history, interviews and assessments, follow-ups, in-app reminders, private resume versions, notes, and recruiter contacts.
 
+## Project at a glance
+
+- **Purpose:** Track job applications, interviews, reminders, and résumé versions in one place. A Chrome extension can capture supported job postings for review.
+- **Engineering:** React and Express share an HTTP API backed by MongoDB. The API exposes separate liveness and database-readiness endpoints, and a background worker processes reminders and file scanning.
+- **Try it:** Follow the [Windows setup](#local-setup-on-windows) and run the [test and build checks](#tests-and-checks).
+
 ## Stack
 
 React, JavaScript, Vite, Tailwind CSS, React Router, Axios, and TanStack Query on the web. Node.js 24 LTS, Express, Mongoose, MongoDB, JWT, and bcrypt on the API.
